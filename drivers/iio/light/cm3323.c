@@ -257,6 +257,7 @@ MODULE_DEVICE_TABLE(i2c, cm3323_id);
 
 static const struct of_device_id cm3323_of_match[] = {
 	{ .compatible = "capella,cm3323", },
+	{ .compatible = "cm3323-i2c", },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, cm3323_of_match);

@@ -459,6 +459,20 @@ config BATTERY_MAX17042
 
 	  Driver can be build as a module (max17042_battery).
 
+config FUELGAUGE_SM5703
+	tristate "Silicon Mitus SM5703 Fuel Gauge"
+	depends on I2C
+	help
+	  Say Y here to include support for the Silicon Mitus SM5703
+	  fuel gauge driver.
+
+config CHARGER_SM5703
+	tristate "Silicon Mitus SM5703 Battery Charger"
+	depends on MFD_SM5703
+	help
+	  Say Y here to include support for the Silicon Mitus SM5703
+	  battery charger driver.
+
 config BATTERY_MAX1720X
 	tristate "Maxim MAX17201/MAX17205 Fuel Gauge"
 	depends on I2C

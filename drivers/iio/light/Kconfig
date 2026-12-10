@@ -604,6 +604,16 @@ config TCS3472
 	  This driver can also be built as a module.  If so, the module
 	  will be called tcs3472.
 
+config TCS3407
+	tristate "AMS TCS3407 color light-to-digital converter"
+	depends on I2C
+	help
+	  Say Y here to enable support for the AMS TCS3407 RGB/Clear
+	  color light sensor used on Samsung Exynos7870 rev07.
+
+	  This driver can also be built as a module. If so, the module
+	  will be called tcs3407.
+
 config SENSORS_TSL2563
 	tristate "TAOS TSL2560, TSL2561, TSL2562 and TSL2563 ambient light sensors"
 	depends on I2C

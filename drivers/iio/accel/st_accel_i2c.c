@@ -107,7 +107,15 @@ static const struct of_device_id st_accel_of_match[] = {
 		.data = LIS2DS12_ACCEL_DEV_NAME,
 	},
 	{
+		.compatible = "st,lis2ds",
+		.data = LIS2DS12_ACCEL_DEV_NAME,
+	},
+	{
 		.compatible = "st,lis2hh12",
+		.data = LIS2HH12_ACCEL_DEV_NAME,
+	},
+	{
+		.compatible = "k2hh-i2c",
 		.data = LIS2HH12_ACCEL_DEV_NAME,
 	},
 	{

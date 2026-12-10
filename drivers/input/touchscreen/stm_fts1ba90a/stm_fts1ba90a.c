@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * STMicroelectronics FingerTipS FTS1BA90A touchscreen driver (Set A: base)
+ *
+ * Written for Linux 6.18 APIs using register/probe definitions from the
+ * Samsung Exynos7870 3.18.140 kernel.
+ */
+
+#include <linux/delay.h>
+#include <linux/gpio/consumer.h>
+#include <linux/i2c.h>
+#include <linux/input.h>
+#include <linux/input/mt.h>
+#include <linux/input/touchscreen.h>
+#include <linux/interrupt.h>
+#include <linux/module.h>
+#include <linux/mutex.h>
+#include <linux/of.h>
+#include <linux/pm.h>
+#include <linux/regulator/consumer.h>
+
+#include "stm_fts1ba90a.h"
+
+struct fts1ba90a_data {
+	struct i2c_client *client;
+	struct input_dev *input;
+	struct touchscreen_properties prop;
+	struct regulator *vdd;
+	struct regulator *avdd;
+	struct gpio_desc *irq_gpio;
+	struct mutex lock;
+	u16 max_x;
+	u16 max_y;
+	bool suspended;
+};
+
+static int fts1ba90a_write_reg(struct i2c_client *client, u8 *reg, int len)
+{
+	struct i2c_msg msg = {
+		.addr = client->addr,
+		.flags = 0,
+		.len = len,
+		.buf = reg,
+	};
+	int ret;
+
+	ret = i2c_transfer(client->adapter, &msg, 1);
+	return ret == 1 ? 0 : (ret < 0 ? ret : -EIO);
+}
+
+static int fts1ba90a_read_reg(struct i2c_client *client, u8 *cmd, int cmd_len,
+			      u8 *buf, int buf_len)
+{
+	struct i2c_msg msgs[2] = {
+		{
+			.addr = client->addr,
+			.flags = 0,
+			.len = cmd_len,
+			.buf = cmd,
+		},
+		{
+			.addr = client->addr,
+			.flags = I2C_M_RD,
+			.len = buf_len,
+			.buf = buf,
+		},
+	};
+	int ret;
+
+	ret = i2c_transfer(client->adapter, msgs, 2);
+	return ret == 2 ? 0 : (ret < 0 ? ret : -EIO);
+}
+
+static int fts1ba90a_write_cmd(struct i2c_client *client, u8 cmd)
+{
+	return fts1ba90a_write_reg(client, &cmd, 1);
+}
+
+static int fts1ba90a_power_ctrl(struct fts1ba90a_data *ts, bool on)
+{
+	int ret = 0;
+
+	if (on) {
+		if (ts->vdd) {
+			ret = regulator_enable(ts->vdd);
+			if (ret)
+				return ret;
+		}
+		if (ts->avdd) {
+			ret = regulator_enable(ts->avdd);
+			if (ret) {
+				if (ts->vdd)
+					regulator_disable(ts->vdd);
+				return ret;
+			}
+		}
+		msleep(20);
+	} else {
+		if (ts->avdd)
+			regulator_disable(ts->avdd);
+		if (ts->vdd)
+			regulator_disable(ts->vdd);
+	}
+
+	return 0;
+}
+
+static void fts1ba90a_release_all_fingers(struct fts1ba90a_data *ts)
+{
+	int i;
+
+	for (i = 0; i < FTS_MAX_FINGERS; i++) {
+		input_mt_slot(ts->input, i);
+		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
+	}
+	input_sync(ts->input);
+}
+
+static irqreturn_t fts1ba90a_irq_thread(int irq, void *dev_id)
+{
+	struct fts1ba90a_data *ts = dev_id;
+	u8 reg = FTS_READ_ALL_EVENT;
+	u8 data[FTS_FIFO_MAX * FTS_EVENT_SIZE];
+	int i, ret;
+
+	mutex_lock(&ts->lock);
+	if (ts->suspended) {
+		mutex_unlock(&ts->lock);
+		return IRQ_HANDLED;
+	}
+
+	ret = fts1ba90a_read_reg(ts->client, &reg, 1, data, sizeof(data));
+	if (ret) {
+		dev_err_ratelimited(&ts->client->dev,
+				    "failed to read events: %d\n", ret);
+		mutex_unlock(&ts->lock);
+		return IRQ_HANDLED;
+	}
+
+	for (i = 0; i < FTS_FIFO_MAX; i++) {
+		u8 *ev = &data[i * FTS_EVENT_SIZE];
+		u8 event_id = ev[0] & 0x03;
+
+		if (ev[0] == 0x00 && ev[1] == 0x00)
+			break;
+
+		if (event_id == FTS_COORDINATE_EVENT) {
+			struct fts_event_coordinate *coord =
+				(struct fts_event_coordinate *)ev;
+			u8 tid = coord->tid;
+			u16 x = (coord->x_11_4 << 4) | coord->x_3_0;
+			u16 y = (coord->y_11_4 << 4) | coord->y_3_0;
+
+			if (tid >= FTS_MAX_FINGERS)
+				continue;
+
+			input_mt_slot(ts->input, tid);
+
+			switch (coord->tchsta) {
+			case FTS_COORDINATE_ACTION_PRESS:
+			case FTS_COORDINATE_ACTION_MOVE:
+				input_mt_report_slot_state(ts->input,
+							   MT_TOOL_FINGER, true);
+				input_report_abs(ts->input, ABS_MT_POSITION_X, x);
+				input_report_abs(ts->input, ABS_MT_POSITION_Y, y);
+				input_report_abs(ts->input, ABS_MT_TOUCH_MAJOR,
+						 coord->major);
+				input_report_abs(ts->input, ABS_MT_TOUCH_MINOR,
+						 coord->minor);
+				break;
+			case FTS_COORDINATE_ACTION_RELEASE:
+				input_mt_report_slot_state(ts->input,
+							   MT_TOOL_FINGER, false);
+				break;
+			default:
+				break;
+			}
+
+			if (coord->left_event == 0)
+				break;
+		} else if (event_id == FTS_STATUS_EVENT) {
+			if (ev[0] == FTS_EVENT_ERROR_REPORT)
+				dev_warn(&ts->client->dev,
+					 "error event %8ph\n", ev);
+		}
+	}
+
+	input_sync(ts->input);
+	mutex_unlock(&ts->lock);
+
+	return IRQ_HANDLED;
+}
+
+static int fts1ba90a_probe(struct i2c_client *client)
+{
+	struct device *dev = &client->dev;
+	struct fts1ba90a_data *ts;
+	u8 cmd = FTS_READ_DEVICE_ID;
+	u8 id[8] = { 0 };
+	u32 coords[2] = { 1200, 1920 };
+	int ret;
+
+	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C))
+		return -ENODEV;
+
+	ts = devm_kzalloc(dev, sizeof(*ts), GFP_KERNEL);
+	if (!ts)
+		return -ENOMEM;
+
+	ts->client = client;
+	mutex_init(&ts->lock);
+	i2c_set_clientdata(client, ts);
+
+	ts->vdd = devm_regulator_get_optional(dev, "vdd");
+	if (IS_ERR(ts->vdd)) {
+		if (PTR_ERR(ts->vdd) == -EPROBE_DEFER)
+			return -EPROBE_DEFER;
+		ts->vdd = NULL;
+	}
+
+	ts->avdd = devm_regulator_get_optional(dev, "avdd");
+	if (IS_ERR(ts->avdd)) {
+		if (PTR_ERR(ts->avdd) == -EPROBE_DEFER)
+			return -EPROBE_DEFER;
+		ts->avdd = NULL;
+	}
+
+	ret = fts1ba90a_power_ctrl(ts, true);
+	if (ret)
+		return ret;
+
+	ret = fts1ba90a_read_reg(client, &cmd, 1, id, sizeof(id));
+	if (ret) {
+		dev_err(dev, "failed to read device ID: %d\n", ret);
+		goto err_power;
+	}
+
+	if (id[0] != FTS_ID0 || id[1] != FTS_ID1)
+		dev_warn(dev, "unexpected chip ID: %02x %02x\n", id[0], id[1]);
+
+	of_property_read_u32_array(dev->of_node, "stm,max_coords", coords, 2);
+	ts->max_x = coords[0];
+	ts->max_y = coords[1];
+
+	ts->input = devm_input_allocate_device(dev);
+	if (!ts->input) {
+		ret = -ENOMEM;
+		goto err_power;
+	}
+
+	ts->input->name = "sec_touchscreen";
+	ts->input->id.bustype = BUS_I2C;
+	ts->input->dev.parent = dev;
+
+	input_set_abs_params(ts->input, ABS_MT_POSITION_X, 0, ts->max_x, 0, 0);
+	input_set_abs_params(ts->input, ABS_MT_POSITION_Y, 0, ts->max_y, 0, 0);
+	input_set_abs_params(ts->input, ABS_MT_TOUCH_MAJOR, 0, 255, 0, 0);
+	input_set_abs_params(ts->input, ABS_MT_TOUCH_MINOR, 0, 255, 0, 0);
+	touchscreen_parse_properties(ts->input, true, &ts->prop);
+
+	ret = input_mt_init_slots(ts->input, FTS_MAX_FINGERS,
+				  INPUT_MT_DIRECT | INPUT_MT_DROP_UNUSED);
+	if (ret)
+		goto err_power;
+
+	ret = input_register_device(ts->input);
+	if (ret)
+		goto err_power;
+
+	fts1ba90a_write_cmd(client, FTS_CMD_CLEAR_ALL_EVENT);
+	fts1ba90a_write_cmd(client, FTS_CMD_SENSE_ON);
+
+	ret = devm_request_threaded_irq(dev, client->irq, NULL,
+					fts1ba90a_irq_thread,
+					IRQF_TRIGGER_LOW | IRQF_ONESHOT,
+					FTS_TS_DRV_NAME, ts);
+	if (ret) {
+		dev_err(dev, "failed to request IRQ %d: %d\n", client->irq, ret);
+		goto err_power;
+	}
+
+	return 0;
+
+err_power:
+	fts1ba90a_power_ctrl(ts, false);
+	return ret;
+}
+
+static void fts1ba90a_remove(struct i2c_client *client)
+{
+	struct fts1ba90a_data *ts = i2c_get_clientdata(client);
+
+	fts1ba90a_write_cmd(client, FTS_CMD_SENSE_OFF);
+	fts1ba90a_power_ctrl(ts, false);
+}
+
+static int fts1ba90a_suspend(struct device *dev)
+{
+	struct fts1ba90a_data *ts = dev_get_drvdata(dev);
+
+	mutex_lock(&ts->lock);
+	ts->suspended = true;
+	disable_irq(ts->client->irq);
+	fts1ba90a_write_cmd(ts->client, FTS_CMD_SENSE_OFF);
+	fts1ba90a_release_all_fingers(ts);
+	fts1ba90a_power_ctrl(ts, false);
+	mutex_unlock(&ts->lock);
+
+	return 0;
+}
+
+static int fts1ba90a_resume(struct device *dev)
+{
+	struct fts1ba90a_data *ts = dev_get_drvdata(dev);
+	int ret;
+
+	mutex_lock(&ts->lock);
+	ret = fts1ba90a_power_ctrl(ts, true);
+	if (!ret) {
+		fts1ba90a_write_cmd(ts->client, FTS_CMD_CLEAR_ALL_EVENT);
+		fts1ba90a_write_cmd(ts->client, FTS_CMD_SENSE_ON);
+	}
+	ts->suspended = false;
+	enable_irq(ts->client->irq);
+	mutex_unlock(&ts->lock);
+
+	return ret;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(fts1ba90a_pm_ops,
+				fts1ba90a_suspend, fts1ba90a_resume);
+
+static const struct i2c_device_id fts1ba90a_id[] = {
+	{ FTS_TS_DRV_NAME, 0 },
+	{ }
+};
+MODULE_DEVICE_TABLE(i2c, fts1ba90a_id);
+
+static const struct of_device_id fts1ba90a_of_match[] = {
+	{ .compatible = "stm,fts_touch" },
+	{ }
+};
+MODULE_DEVICE_TABLE(of, fts1ba90a_of_match);
+
+static struct i2c_driver fts1ba90a_driver = {
+	.driver = {
+		.name = FTS_TS_DRV_NAME,
+		.of_match_table = fts1ba90a_of_match,
+		.pm = pm_sleep_ptr(&fts1ba90a_pm_ops),
+	},
+	.probe = fts1ba90a_probe,
+	.remove = fts1ba90a_remove,
+	.id_table = fts1ba90a_id,
+};
+module_i2c_driver(fts1ba90a_driver);
+
+MODULE_DESCRIPTION("STMicroelectronics FTS1BA90A Touchscreen Driver");
+MODULE_LICENSE("GPL");

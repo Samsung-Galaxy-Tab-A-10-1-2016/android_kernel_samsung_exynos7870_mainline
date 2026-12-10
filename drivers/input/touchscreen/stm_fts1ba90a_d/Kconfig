@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config TOUCHSCREEN_FTS1BA90A_DUALIZATION
+	tristate "STMicroelectronics FTS1BA90A Dualization I2C touchscreen (stm,d_fts_touch)"
+	depends on I2C
+	help
+	  Say Y here to enable STMicroelectronics FingerTipS FTS1BA90A
+	  dualization touchscreen support for Samsung Exynos7870 rev07.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called stm_fts1ba90a_d.

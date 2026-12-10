@@ -34,6 +34,27 @@ config SND_SOC_EXYNOS7870_AUDMIXER
 	  modem and Bluetooth streams, and provides the codec master
 	  clock. It is needed for audio on Exynos7870 boards.
 
+config SND_SOC_SAMSUNG_UNIVERSAL7870_RT5659
+	tristate "SoC I2S Audio support for RT5659 on UNIVERSAL7870"
+	depends on SND_SOC_SAMSUNG && I2C
+	select SND_SAMSUNG_I2S
+	select SND_SOC_RT5659
+	select SND_SOC_EXYNOS7870_AUDMIXER
+	help
+	  Say Y if you want to add support for RT5659 SoC audio on
+	  Samsung Exynos7870 tablets (base revisions).
+
+config SND_SOC_SAMSUNG_UNIVERSAL7870_RT5665
+	tristate "SoC I2S Audio support for RT5665 on UNIVERSAL7870"
+	depends on SND_SOC_SAMSUNG && I2C
+	select SND_SAMSUNG_I2S
+	select SND_SOC_RT5665
+	select SND_SOC_SMA1303
+	select SND_SOC_EXYNOS7870_AUDMIXER
+	help
+	  Say Y if you want to add support for RT5665 + SMA1303 SoC audio
+	  on Samsung Exynos7870 tablets (revision 07).
+
 config SND_SOC_SAMSUNG_SMDK_WM8994
 	tristate "SoC I2S Audio support for WM8994 on SMDK"
 	depends on I2C=y
