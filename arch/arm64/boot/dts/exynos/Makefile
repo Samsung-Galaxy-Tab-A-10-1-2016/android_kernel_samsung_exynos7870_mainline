@@ -13,6 +13,9 @@ dtb-$(CONFIG_ARCH_EXYNOS) += \
 	exynos7870-j6lte.dtb		\
 	exynos7870-j7xelte.dtb		\
 	exynos7870-on7xelte.dtb		\
+	exynos7870-gtaxlwifi-rev00.dtb	\
+	exynos7870-gtaxlwifi-rev04.dtb	\
+	exynos7870-gtaxlwifi-rev05.dtb	\
 	exynos7885-jackpotlte.dtb	\
 	exynos850-e850-96.dtb		\
 	exynos8895-dreamlte.dtb		\
