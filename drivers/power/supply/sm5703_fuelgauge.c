@@ -124,7 +124,7 @@ static int sm5703_fg_probe(struct i2c_client *client)
 		return dev_err_probe(dev, dev_id, "failed to read FG ID\n");
 
 	psy_cfg.drv_data = fg;
-	psy_cfg.of_node = dev->of_node;
+	psy_cfg.fwnode = of_fwnode_handle(dev->of_node);
 
 	fg->psy = devm_power_supply_register(dev, &sm5703_fg_desc, &psy_cfg);
 	if (IS_ERR(fg->psy))

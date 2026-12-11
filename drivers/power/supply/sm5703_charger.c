@@ -79,7 +79,7 @@ static int sm5703_chg_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, chg);
 
 	psy_cfg.drv_data = chg;
-	psy_cfg.of_node = dev->of_node;
+	psy_cfg.fwnode = of_fwnode_handle(dev->of_node);
 
 	chg->psy = devm_power_supply_register(dev, &sm5703_chg_desc, &psy_cfg);
 	if (IS_ERR(chg->psy))
