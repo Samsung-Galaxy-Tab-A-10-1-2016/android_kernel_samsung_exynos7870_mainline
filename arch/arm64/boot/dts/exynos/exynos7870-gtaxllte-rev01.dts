@@ -108,4 +108,3 @@
 		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
 	};
 };
-
