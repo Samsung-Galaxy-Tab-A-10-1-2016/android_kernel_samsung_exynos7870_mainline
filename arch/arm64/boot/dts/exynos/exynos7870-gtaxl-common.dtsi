@@ -321,6 +321,7 @@
 
 		interrupt-parent = <&gpa0>;
 		interrupts = <5 IRQ_TYPE_EDGE_BOTH>;
+		realtek,jd-src = <2>;
 	};
 };
 

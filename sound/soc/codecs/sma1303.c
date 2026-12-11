@@ -1798,6 +1798,8 @@ MODULE_DEVICE_TABLE(i2c, sma1303_i2c_id);
 
 static const struct of_device_id sma1303_of_match[] = {
 	{ .compatible = "irondevice,sma1303", },
+	/* Samsung stock DTS for Exynos7870 tablets uses this compatible. */
+	{ .compatible = "siliconmitus,sma1303", },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, sma1303_of_match);
