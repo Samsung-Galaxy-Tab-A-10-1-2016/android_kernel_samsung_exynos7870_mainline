@@ -133,6 +133,14 @@
 		gpio = <&gpc0 0 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 	};
+
+	sec_vib {
+		compatible = "sec_vib";
+		sec_vib,max_timeout = <10000>;
+		sec_vib,ldo_type = <1>;
+		sec_vib,ldo_en = <&gpd1 1 0>;
+		vibrator-supply = <&vdd_ldo32>;
+	};
 };
 
 &decon {
@@ -300,6 +308,34 @@
 
 		sm5703-charger {
 			compatible = "siliconmitus,sm5703-charger";
+		};
+
+		sm5703-ldo1 {
+			compatible = "siliconmitus,sm5703-ldo1";
+			regulator-name = "VDDAF_2.8V_CAM";
+			regulator-min-microvolt = <2750000>;
+			regulator-max-microvolt = <2800000>;
+		};
+
+		sm5703-ldo2 {
+			compatible = "siliconmitus,sm5703-ldo2";
+			regulator-name = "VDD_SENSOR_2P8";
+			regulator-min-microvolt = <2800000>;
+			regulator-max-microvolt = <2800000>;
+		};
+
+		sm5703-ldo3 {
+			compatible = "siliconmitus,sm5703-ldo3";
+			regulator-name = "SM5703_LDO3";
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+		};
+
+		sm5703-buck {
+			compatible = "siliconmitus,sm5703-buck";
+			regulator-name = "VDD_VTCAM_1P2";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
 		};
 	};
 

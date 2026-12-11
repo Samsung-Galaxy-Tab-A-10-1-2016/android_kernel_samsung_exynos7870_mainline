@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config INPUT_SX9306
+	tristate "Semtech SX9306 capacitive grip sensor"
+	depends on I2C && INPUT
+	default y
+	help
+	  Say Y or M here to enable support for the Semtech SX9306
+	  capacitive grip sensor connected over I2C. Grip and release
+	  events are reported through an input device.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called sx9306.

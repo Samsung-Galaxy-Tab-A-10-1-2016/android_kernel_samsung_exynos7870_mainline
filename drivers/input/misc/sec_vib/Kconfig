@@ -1,0 +1,6 @@
+config INPUT_SEC_VIB
+	tristate "Samsung SEC vibrator (timed_output)"
+	depends on REGULATOR
+	help
+	  Vibrator driver for Samsung Exynos7870 tablets. Exposes the legacy
+	  /sys/class/timed_output/vibrator/enable interface.

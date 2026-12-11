@@ -28,6 +28,22 @@ static const struct mfd_cell sm5703_devs[] = {
 		.name = "sm5703-fled",
 		.of_compatible = "siliconmitus,sm5703-fled",
 	},
+	{
+		.name = "sm5703-regulator",
+		.of_compatible = "siliconmitus,sm5703-ldo1",
+	},
+	{
+		.name = "sm5703-regulator",
+		.of_compatible = "siliconmitus,sm5703-ldo2",
+	},
+	{
+		.name = "sm5703-regulator",
+		.of_compatible = "siliconmitus,sm5703-ldo3",
+	},
+	{
+		.name = "sm5703-regulator",
+		.of_compatible = "siliconmitus,sm5703-buck",
+	},
 };
 
 static int sm5703_mfd_probe(struct i2c_client *client)

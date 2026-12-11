@@ -1819,3 +1819,9 @@ config REGULATOR_QCOM_LABIBB
 	  for LCD display panel.
 
 endif
+
+config REGULATOR_SM5703
+	tristate "Silicon Mitus SM5703 regulators"
+	depends on MFD_SM5703 || COMPILE_TEST
+	help
+	 voltage regulators in the SM5703 PMIC used by Exynos7870 tablets.
