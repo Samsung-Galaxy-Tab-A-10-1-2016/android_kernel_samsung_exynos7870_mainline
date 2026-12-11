@@ -1,0 +1,1 @@
+obj-$(CONFIG_TOUCHSCREEN_WACOM_W9019) += wacom_w9019.o

@@ -524,6 +524,8 @@
 		wacom,fw_path = "epen/w9019_gtaxlnote.bin";
 		wacom,ic_type = <9019>;
 		wacom,boot_on_ldo = <1>;
+		vdd-supply = <&wacom_pwr_en>;
+		fwe-supply = <&wacom_fwe_en>;
 	};
 };
 

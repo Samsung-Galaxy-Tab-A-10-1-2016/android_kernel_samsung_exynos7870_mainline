@@ -1263,6 +1263,7 @@ config TOUCHSCREEN_STMFTS
 
 source "drivers/input/touchscreen/stm_fts1ba90a/Kconfig"
 source "drivers/input/touchscreen/stm_fts1ba90a_d/Kconfig"
+source "drivers/input/touchscreen/wacom_w9019/Kconfig"
 
 config TOUCHSCREEN_STMPE
 	tristate "STMicroelectronics STMPE touchscreens"

@@ -1,0 +1,6 @@
+config TOUCHSCREEN_WACOM_W9019
+	tristate "Wacom W9019 I2C digitizer (Exynos7870 tablets)"
+	depends on I2C && INPUT_TOUCHSCREEN
+	help
+	  Say Y here to enable the Wacom W9010/W9019 EMR digitizer used by
+	  the Samsung Galaxy Note 10.1 (2016) family (gtanotexl).
