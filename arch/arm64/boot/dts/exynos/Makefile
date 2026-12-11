@@ -20,6 +20,7 @@ dtb-$(CONFIG_ARCH_EXYNOS) += \
 	exynos7870-gtaxllte-rev01.dtb	\
 	exynos7870-gtaxllte-rev04.dtb	\
 	exynos7870-gtaxllte-rev05.dtb	\
+	exynos7870-gtaxllte-rev07.dtb	\
 	exynos7885-jackpotlte.dtb	\
 	exynos850-e850-96.dtb		\
 	exynos8895-dreamlte.dtb		\
