@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: GPL-2.0
+/* Samsung Galaxy Tab A Note 10.1 WiFi (SM-P580) rev02. Based on Samsung exynos7870-gtanotexl*_kor_open_*.dts. */
+
+/dts-v1/;
+#include "exynos7870.dtsi"
+#include "exynos7870-gtanotexl-common.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	model = "Samsung Galaxy Tab A Note 10.1 WiFi (SM-P580) rev02";
+	compatible = "samsung,gtanotexlwifi-rev2", "samsung,gtanotexlwifi", "samsung,exynos7870";
+
+	model_info-chip = <7870>;
+	model_info-platform = "android";
+	model_info-subtype = "samsung";
+	model_info-hw_rev = <2>;
+	model_info-hw_rev_end = <255>;
+
+	cnss_dcdc_en: regulator-cnss-dcdc {
+		compatible = "regulator-fixed";
+		regulator-name = "cnss_dcdc_en";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		startup-delay-us = <4000>;
+		enable-active-high;
+		gpio = <&gpa0 6 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+&i2c4 {
+	fuelgauge@71 {
+		battery,capacity_max = <990>;
+		battery,capacity_max_margin = <70>;
+		battery,polling_time = <10 30 30 30 3600>;
+		battery,temp_table_adc = <430 500 581 676 746 838 940 1067 1177 1310 1476 1648 1816 2002 2196 2392 2586 2782 2964 3141 3284 3431 3551>;
+		battery,temp_table_data = <900 850 800 750 700 650 600 550 500 450 400 350 300 250 200 150 100 50 0 (-50) (-100) (-150) (-200)>;
+		battery,chg_float_voltage = <4300>;
+		battery,swelling_high_temp_block = <410>;
+		battery,swelling_high_temp_recov = <390>;
+	};
+};
+
+&mmc1 {
+	wifi@1 {
+		vdd-3.3-ch0-supply = <&cnss_dcdc_en>;
+	};
+};
+
