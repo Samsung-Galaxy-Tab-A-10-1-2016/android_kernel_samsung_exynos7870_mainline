@@ -129,9 +129,9 @@
 	#size-cells = <0>;
 	status = "okay";
 
-	lis2ds@1D {
+	lis2ds@1d {
 		compatible = "st,lis2ds";
-		reg = <0x1D>;
+		reg = <0x1d>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&acc_int>;
 		interrupt-parent = <&gpa0>;
