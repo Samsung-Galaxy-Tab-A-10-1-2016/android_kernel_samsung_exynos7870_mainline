@@ -211,8 +211,7 @@ static irqreturn_t sx9306_irq_thread(int irq, void *dev_id)
 	return IRQ_HANDLED;
 }
 
-static int sx9306_probe(struct i2c_client *client,
-			const struct i2c_device_id *id)
+static int sx9306_probe(struct i2c_client *client)
 {
 	struct sx9306_data *data;
 	struct input_dev *input;
