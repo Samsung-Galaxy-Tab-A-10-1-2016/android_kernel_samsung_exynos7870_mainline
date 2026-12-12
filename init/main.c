@@ -1421,8 +1421,6 @@ static void gtaxl_fb_row(unsigned int row, const char *s)
 	unsigned int col, x, y;
 	bool end = false;
 
-	if (system_state >= SYSTEM_RUNNING)
-		return;
 	if (!gtaxl_fb) {
 		gtaxl_fb = ioremap_wc(GTAXL_FB_PHYS,
 				      GTAXL_FB_W * GTAXL_FB_H * 4);
@@ -1458,6 +1456,18 @@ static void gtaxl_fb_row(unsigned int row, const char *s)
 	}
 	wmb();	/* make sure the text is out before the next (maybe fatal) step */
 }
+
+/* stage tracer: unlike initcall/probe tracing this keeps writing after
+ * userspace starts, so a late hang still leaves a visible marker. */
+void gtaxl_trace_stage(const char *s)
+{
+	char buf[GTAXL_COLS + 1];
+	scnprintf(buf, sizeof(buf), "STAGE %s", s);
+	gtaxl_fb_row(0, buf);
+	scnprintf(buf, sizeof(buf), "T=%llu ms", local_clock() / 1000000);
+	gtaxl_fb_row(2, buf);
+}
+EXPORT_SYMBOL_GPL(gtaxl_trace_stage);
 
 static void gtaxl_trace_initcall(initcall_t fn)
 {
@@ -1719,7 +1729,9 @@ static int __ref kernel_init(void *unused)
 
 	do_sysctl_args();
 
+	gtaxl_trace_stage("before-run-init");
 	if (ramdisk_execute_command) {
+		gtaxl_trace_stage("run-ramdisk-init");
 		ret = run_init_process(ramdisk_execute_command);
 		if (!ret)
 			return 0;
@@ -1733,7 +1745,9 @@ static int __ref kernel_init(void *unused)
 	 * The Bourne shell can be used instead of init if we are
 	 * trying to recover a really broken machine.
 	 */
+	gtaxl_trace_stage("before-execute-command");
 	if (execute_command) {
+		gtaxl_trace_stage("run-execute-command");
 		ret = run_init_process(execute_command);
 		if (!ret)
 			return 0;
@@ -1808,8 +1822,11 @@ static noinline void __init kernel_init_freeable(void)
 
 	kunit_run_all_tests();
 
+	gtaxl_trace_stage("before-wait-initramfs");
 	wait_for_initramfs();
+	gtaxl_trace_stage("after-wait-initramfs");
 	console_on_rootfs();
+	gtaxl_trace_stage("after-console");
 
 	/*
 	 * check if there is an early userspace init.  If yes, let it do all
@@ -1833,5 +1850,7 @@ static noinline void __init kernel_init_freeable(void)
 	 * and default modules
 	 */
 
+	gtaxl_trace_stage("before-integrity");
 	integrity_load_keys();
+	gtaxl_trace_stage("kernel_init_freeable-done");
 }
