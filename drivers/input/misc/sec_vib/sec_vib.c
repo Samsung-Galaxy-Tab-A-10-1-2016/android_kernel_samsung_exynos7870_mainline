@@ -155,7 +155,7 @@ static int sec_vib_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int sec_vib_remove(struct platform_device *pdev)
+static void sec_vib_remove(struct platform_device *pdev)
 {
 	struct sec_vib *vib = platform_get_drvdata(pdev);
 
@@ -164,7 +164,6 @@ static int sec_vib_remove(struct platform_device *pdev)
 	sec_vib_set(vib, false);
 	device_remove_file(vib->cdev, &dev_attr_enable);
 	device_destroy(timed_output_class, vib->cdev->devt);
-	return 0;
 }
 
 static const struct of_device_id sec_vib_of_match[] = {
