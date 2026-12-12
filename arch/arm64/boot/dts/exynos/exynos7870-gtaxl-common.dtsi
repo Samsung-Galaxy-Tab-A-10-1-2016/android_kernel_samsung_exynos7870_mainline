@@ -138,7 +138,7 @@
 			"SPEAKER", "SPOR",
 			"IN1P", "HEADSETMIC",
 			"IN2P", "MAINMIC";
-		status = "okay";
+		status = "disabled";
 	};
 
 	vdd_fixed_mmc2: regulator-fixed-mmc2 {
