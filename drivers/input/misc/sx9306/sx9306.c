@@ -16,6 +16,7 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/pm.h>
 #include <linux/string.h>
 
 #include "sx9306.h"
@@ -312,10 +313,25 @@ static const struct i2c_device_id sx9306_id[] = {
 };
 MODULE_DEVICE_TABLE(i2c, sx9306_id);
 
+static int sx9306_suspend(struct device *dev)
+{
+	disable_irq(to_i2c_client(dev)->irq);
+	return 0;
+}
+
+static int sx9306_resume(struct device *dev)
+{
+	enable_irq(to_i2c_client(dev)->irq);
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(sx9306_pm_ops, sx9306_suspend, sx9306_resume);
+
 static struct i2c_driver sx9306_driver = {
 	.driver = {
 		.name		= "sx9306",
 		.of_match_table	= sx9306_of_match,
+		.pm		= &sx9306_pm_ops,
 	},
 	.probe		= sx9306_probe,
 	.remove		= sx9306_remove,

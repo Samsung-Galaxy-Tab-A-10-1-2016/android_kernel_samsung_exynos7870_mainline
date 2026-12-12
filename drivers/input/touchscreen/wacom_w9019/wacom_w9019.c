@@ -11,6 +11,7 @@
 #include <linux/input.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/pm.h>
 #include <linux/regulator/consumer.h>
 
 #define WACOM_CMD_QUERY		0x2a
@@ -220,10 +221,25 @@ static const struct of_device_id wacom_w9019_of_match[] = {
 };
 MODULE_DEVICE_TABLE(of, wacom_w9019_of_match);
 
+static int wacom_suspend(struct device *dev)
+{
+	disable_irq(to_i2c_client(dev)->irq);
+	return 0;
+}
+
+static int wacom_resume(struct device *dev)
+{
+	enable_irq(to_i2c_client(dev)->irq);
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(wacom_pm_ops, wacom_suspend, wacom_resume);
+
 static struct i2c_driver wacom_w9019_driver = {
 	.driver = {
 		.name = "wacom_w9019",
 		.of_match_table = wacom_w9019_of_match,
+		.pm = &wacom_pm_ops,
 	},
 	.probe = wacom_probe,
 	.id_table = wacom_w9019_id,

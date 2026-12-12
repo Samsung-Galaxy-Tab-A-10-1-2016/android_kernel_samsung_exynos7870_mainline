@@ -101,6 +101,13 @@ static int tcs3407_probe(struct i2c_client *client)
 	indio_dev->channels = tcs3407_channels;
 	indio_dev->num_channels = ARRAY_SIZE(tcs3407_channels);
 
+	/* 50 ms integration time, as configured by the Samsung 3.18 driver:
+	 * ATIME = 50000us / 2816us-per-step = 17.
+	 */
+	ret = i2c_smbus_write_byte_data(client, TCS3407_REG_ATIME, 17);
+	if (ret < 0)
+		return ret;
+
 	ret = i2c_smbus_write_byte_data(client, TCS3407_REG_ENABLE,
 					TCS3407_ENABLE_PON | TCS3407_ENABLE_AEN);
 	if (ret < 0)

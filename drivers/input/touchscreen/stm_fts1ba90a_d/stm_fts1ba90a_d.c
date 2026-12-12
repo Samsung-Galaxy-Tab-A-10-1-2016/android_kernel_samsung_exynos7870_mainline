@@ -139,10 +139,20 @@ static irqreturn_t d_fts_irq_thread(int irq, void *dev_id)
 
 	for (i = 0; i < D_FTS_FIFO_MAX; i++) {
 		u8 *ev = &data[i * D_FTS_EVENT_SIZE];
-		u8 event_id = ev[0] & 0x03;
+		u8 event_id;
 
 		if (ev[0] == 0x00 && ev[1] == 0x00)
 			break;
+
+		/* 0xF3 is an error report; its low two bits decode as 3,
+		 * so it must be handled before the event-id dispatch.
+		 */
+		if (ev[0] == D_FTS_EVENT_ERROR_REPORT) {
+			dev_warn(&ts->client->dev, "error event %8ph\n", ev);
+			continue;
+		}
+
+		event_id = ev[0] & 0x03;
 
 		if (event_id == D_FTS_COORDINATE_EVENT) {
 			struct d_fts_event_coordinate *coord =
@@ -161,8 +171,8 @@ static irqreturn_t d_fts_irq_thread(int irq, void *dev_id)
 			case D_FTS_COORDINATE_ACTION_MOVE:
 				input_mt_report_slot_state(ts->input,
 							   MT_TOOL_FINGER, true);
-				input_report_abs(ts->input, ABS_MT_POSITION_X, x);
-				input_report_abs(ts->input, ABS_MT_POSITION_Y, y);
+				touchscreen_report_pos(ts->input, &ts->prop, x, y,
+						       true);
 				input_report_abs(ts->input, ABS_MT_TOUCH_MAJOR,
 						 coord->major);
 				input_report_abs(ts->input, ABS_MT_TOUCH_MINOR,
@@ -179,9 +189,7 @@ static irqreturn_t d_fts_irq_thread(int irq, void *dev_id)
 			if (coord->left_event == 0)
 				break;
 		} else if (event_id == D_FTS_STATUS_EVENT) {
-			if (ev[0] == D_FTS_EVENT_ERROR_REPORT)
-				dev_warn(&ts->client->dev,
-					 "error event %8ph\n", ev);
+			dev_dbg(&ts->client->dev, "status event %8ph\n", ev);
 		}
 	}
 
@@ -268,12 +276,16 @@ static int d_fts_probe(struct i2c_client *client)
 	if (ret)
 		goto err_power;
 
-	d_fts_write_cmd(client, D_FTS_CMD_CLEAR_ALL_EVENT);
-	d_fts_write_cmd(client, D_FTS_CMD_SENSE_ON);
+	ret = d_fts_write_cmd(client, D_FTS_CMD_CLEAR_ALL_EVENT);
+	if (ret)
+		goto err_power;
+	ret = d_fts_write_cmd(client, D_FTS_CMD_SENSE_ON);
+	if (ret)
+		goto err_power;
 
 	ret = devm_request_threaded_irq(dev, client->irq, NULL,
 					d_fts_irq_thread,
-					IRQF_TRIGGER_LOW | IRQF_ONESHOT,
+					IRQF_ONESHOT,
 					D_FTS_TS_DRV_NAME, ts);
 	if (ret) {
 		dev_err(dev, "failed to request IRQ %d: %d\n", client->irq, ret);
@@ -323,8 +335,9 @@ static int d_fts_resume(struct device *dev)
 	mutex_lock(&ts->lock);
 	ret = d_fts_power_ctrl(ts, true);
 	if (!ret) {
-		d_fts_write_cmd(ts->client, D_FTS_CMD_CLEAR_ALL_EVENT);
-		d_fts_write_cmd(ts->client, D_FTS_CMD_SENSE_ON);
+		ret = d_fts_write_cmd(ts->client, D_FTS_CMD_CLEAR_ALL_EVENT);
+		if (!ret)
+			ret = d_fts_write_cmd(ts->client, D_FTS_CMD_SENSE_ON);
 	}
 	ts->suspended = false;
 	enable_irq(ts->client->irq);

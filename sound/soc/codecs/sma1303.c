@@ -15,6 +15,7 @@
 #include <linux/delay.h>
 #include <linux/pm.h>
 #include <linux/i2c.h>
+#include <linux/of.h>
 #include <linux/regmap.h>
 #include <sound/core.h>
 #include <sound/pcm.h>
@@ -1754,6 +1755,15 @@ static int sma1303_i2c_probe(struct i2c_client *client)
 	sma1303->tdm_slot_rx = 0;
 	sma1303->tdm_slot_tx = 0;
 	sma1303->sys_clk_id = SMA1303_PLL_CLKIN_BCLK;
+
+	/* Apply the board configuration from the device tree. */
+	of_property_read_u32(client->dev.of_node, "init-vol",
+			     &sma1303->init_vol);
+	sma1303->cur_vol = sma1303->init_vol;
+	if (of_property_read_bool(client->dev.of_node, "stereo-two-chip"))
+		sma1303->amp_mode = SMA1303_STEREO;
+	of_property_read_u32(client->dev.of_node, "sys-clk-id",
+			     &sma1303->sys_clk_id);
 
 	sma1303->dev = &client->dev;
 	sma1303->kobj = &client->dev.kobj;

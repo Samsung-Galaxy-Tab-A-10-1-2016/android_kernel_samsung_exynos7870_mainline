@@ -15,6 +15,7 @@
 
 #include <linux/iio/iio.h>
 #include <linux/iio/sysfs.h>
+#include <linux/pm.h>
 
 #define CM3323_DRV_NAME "cm3323"
 
@@ -262,10 +263,24 @@ static const struct of_device_id cm3323_of_match[] = {
 };
 MODULE_DEVICE_TABLE(of, cm3323_of_match);
 
+static int cm3323_suspend(struct device *dev)
+{
+	cm3323_disable(i2c_get_clientdata(to_i2c_client(dev)));
+	return 0;
+}
+
+static int cm3323_resume(struct device *dev)
+{
+	return cm3323_init(i2c_get_clientdata(to_i2c_client(dev)));
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(cm3323_pm_ops, cm3323_suspend, cm3323_resume);
+
 static struct i2c_driver cm3323_driver = {
 	.driver = {
 		.name = CM3323_DRV_NAME,
 		.of_match_table = cm3323_of_match,
+		.pm = &cm3323_pm_ops,
 	},
 	.probe		= cm3323_probe,
 	.id_table	= cm3323_id,

@@ -13,6 +13,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_gpio.h>
+#include <linux/platform_device.h>
 #include <linux/regulator/consumer.h>
 #include <linux/slab.h>
 #include <linux/workqueue.h>
@@ -24,7 +25,7 @@ struct sec_vib {
 	struct work_struct work;
 	struct device *cdev;
 	int max_timeout;
-	int gpio_en;
+	struct gpio_desc *gpio_en;
 	bool enabled;
 	spinlock_t lock;
 };
@@ -46,13 +47,13 @@ static void sec_vib_set(struct sec_vib *vib, bool on)
 	if (on) {
 		if (!IS_ERR(vib->reg))
 			regulator_enable(vib->reg);
-		if (vib->gpio_en >= 0)
-			gpio_set_value(vib->gpio_en, 1);
+		if (vib->gpio_en)
+			gpiod_set_value(vib->gpio_en, 1);
 	} else {
 		if (!IS_ERR(vib->reg))
 			regulator_disable(vib->reg);
-		if (vib->gpio_en >= 0)
-			gpio_set_value(vib->gpio_en, 0);
+		if (vib->gpio_en)
+			gpiod_set_value(vib->gpio_en, 0);
 	}
 }
 
@@ -113,7 +114,6 @@ static int sec_vib_probe(struct platform_device *pdev)
 
 	vib->dev = dev;
 	vib->max_timeout = 10000;
-	vib->gpio_en = -1;
 	spin_lock_init(&vib->lock);
 	platform_set_drvdata(pdev, vib);
 
@@ -123,18 +123,14 @@ static int sec_vib_probe(struct platform_device *pdev)
 	if (IS_ERR(vib->reg) && PTR_ERR(vib->reg) != -ENODEV)
 		return PTR_ERR(vib->reg);
 
-	vib->gpio_en = of_get_named_gpio(dev->of_node, "sec_vib,ldo_en", 0);
-	if (vib->gpio_en >= 0) {
-		ret = devm_gpio_request_one(dev, vib->gpio_en,
-					    GPIOF_OUT_INIT_LOW, "sec_vib_en");
-		if (ret) {
-			dev_err(dev, "failed to request vibrator GPIO: %d\n", ret);
-			return ret;
-		}
-	}
+	vib->gpio_en = devm_gpiod_get_optional(dev, "sec_vib,ldo_en",
+					      GPIOD_OUT_LOW);
+	if (IS_ERR(vib->gpio_en))
+		return dev_err_probe(dev, PTR_ERR(vib->gpio_en),
+				     "failed to get vibrator GPIO\n");
 
-	hrtimer_init(&vib->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	vib->timer.function = sec_vib_timer;
+	hrtimer_setup(&vib->timer, sec_vib_timer, CLOCK_MONOTONIC,
+		      HRTIMER_MODE_REL);
 	INIT_WORK(&vib->work, sec_vib_work);
 
 	if (!timed_output_class) {
@@ -143,7 +139,7 @@ static int sec_vib_probe(struct platform_device *pdev)
 			return PTR_ERR(timed_output_class);
 	}
 
-	vib->cdev = device_create(timed_output_class, dev, NULL, vib, "vibrator");
+	vib->cdev = device_create(timed_output_class, dev, 0, vib, "vibrator");
 	if (IS_ERR(vib->cdev)) {
 		dev_err(dev, "failed to create timed_output device\n");
 		return PTR_ERR(vib->cdev);

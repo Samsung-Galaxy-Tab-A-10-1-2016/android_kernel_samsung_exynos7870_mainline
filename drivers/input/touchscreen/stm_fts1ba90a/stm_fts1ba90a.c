@@ -140,10 +140,20 @@ static irqreturn_t fts1ba90a_irq_thread(int irq, void *dev_id)
 
 	for (i = 0; i < FTS_FIFO_MAX; i++) {
 		u8 *ev = &data[i * FTS_EVENT_SIZE];
-		u8 event_id = ev[0] & 0x03;
+		u8 event_id;
 
 		if (ev[0] == 0x00 && ev[1] == 0x00)
 			break;
+
+		/* 0xF3 is an error report; its low two bits decode as 3,
+		 * so it must be handled before the event-id dispatch.
+		 */
+		if (ev[0] == FTS_EVENT_ERROR_REPORT) {
+			dev_warn(&ts->client->dev, "error event %8ph\n", ev);
+			continue;
+		}
+
+		event_id = ev[0] & 0x03;
 
 		if (event_id == FTS_COORDINATE_EVENT) {
 			struct fts_event_coordinate *coord =
@@ -162,8 +172,8 @@ static irqreturn_t fts1ba90a_irq_thread(int irq, void *dev_id)
 			case FTS_COORDINATE_ACTION_MOVE:
 				input_mt_report_slot_state(ts->input,
 							   MT_TOOL_FINGER, true);
-				input_report_abs(ts->input, ABS_MT_POSITION_X, x);
-				input_report_abs(ts->input, ABS_MT_POSITION_Y, y);
+				touchscreen_report_pos(ts->input, &ts->prop, x, y,
+						       true);
 				input_report_abs(ts->input, ABS_MT_TOUCH_MAJOR,
 						 coord->major);
 				input_report_abs(ts->input, ABS_MT_TOUCH_MINOR,
@@ -180,9 +190,7 @@ static irqreturn_t fts1ba90a_irq_thread(int irq, void *dev_id)
 			if (coord->left_event == 0)
 				break;
 		} else if (event_id == FTS_STATUS_EVENT) {
-			if (ev[0] == FTS_EVENT_ERROR_REPORT)
-				dev_warn(&ts->client->dev,
-					 "error event %8ph\n", ev);
+			dev_dbg(&ts->client->dev, "status event %8ph\n", ev);
 		}
 	}
 
@@ -269,12 +277,16 @@ static int fts1ba90a_probe(struct i2c_client *client)
 	if (ret)
 		goto err_power;
 
-	fts1ba90a_write_cmd(client, FTS_CMD_CLEAR_ALL_EVENT);
-	fts1ba90a_write_cmd(client, FTS_CMD_SENSE_ON);
+	ret = fts1ba90a_write_cmd(client, FTS_CMD_CLEAR_ALL_EVENT);
+	if (ret)
+		goto err_power;
+	ret = fts1ba90a_write_cmd(client, FTS_CMD_SENSE_ON);
+	if (ret)
+		goto err_power;
 
 	ret = devm_request_threaded_irq(dev, client->irq, NULL,
 					fts1ba90a_irq_thread,
-					IRQF_TRIGGER_LOW | IRQF_ONESHOT,
+					IRQF_ONESHOT,
 					FTS_TS_DRV_NAME, ts);
 	if (ret) {
 		dev_err(dev, "failed to request IRQ %d: %d\n", client->irq, ret);
@@ -324,8 +336,9 @@ static int fts1ba90a_resume(struct device *dev)
 	mutex_lock(&ts->lock);
 	ret = fts1ba90a_power_ctrl(ts, true);
 	if (!ret) {
-		fts1ba90a_write_cmd(ts->client, FTS_CMD_CLEAR_ALL_EVENT);
-		fts1ba90a_write_cmd(ts->client, FTS_CMD_SENSE_ON);
+		ret = fts1ba90a_write_cmd(ts->client, FTS_CMD_CLEAR_ALL_EVENT);
+		if (!ret)
+			ret = fts1ba90a_write_cmd(ts->client, FTS_CMD_SENSE_ON);
 	}
 	ts->suspended = false;
 	enable_irq(ts->client->irq);
