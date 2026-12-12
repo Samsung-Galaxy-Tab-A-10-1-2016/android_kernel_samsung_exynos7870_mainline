@@ -91,7 +91,7 @@ static struct snd_soc_dai_link universal7870_rt5665_dai[] = {
 		.ops = &universal7870_rt5665_ops,
 		.init = universal7870_rt5665_init,
 		.dai_fmt = SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF |
-			   SND_SOC_DAIFMT_CBS_CFS,
+			   SND_SOC_DAIFMT_CBC_CFC,
 		SND_SOC_DAILINK_REG(pri_rt5665),
 	},
 };

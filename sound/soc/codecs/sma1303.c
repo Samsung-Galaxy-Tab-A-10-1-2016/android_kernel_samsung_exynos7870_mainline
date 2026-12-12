@@ -1701,6 +1701,7 @@ static int sma1303_i2c_probe(struct i2c_client *client)
 	if ((ret != 0) || ((device_info & 0xF8) != SMA1303_DEVICE_ID)) {
 		dev_err(&client->dev, "device initialization error (%d 0x%02X)",
 				ret, device_info);
+		return -ENODEV;
 	}
 	dev_dbg(&client->dev, "chip version 0x%02X\n", device_info);
 
@@ -1734,6 +1735,10 @@ static int sma1303_i2c_probe(struct i2c_client *client)
 		ret += sma1303_regmap_write(sma1303,
 				sma1303_reg_def[i].reg,
 				sma1303_reg_def[i].def);
+	if (ret < 0) {
+		dev_err(&client->dev, "failed to initialize registers (%d)\n", ret);
+		return ret;
+	}
 
 	sma1303->amp_mode = SMA1303_MONO;
 	sma1303->amp_power_status = false;
@@ -1771,12 +1776,11 @@ static int sma1303_i2c_probe(struct i2c_client *client)
 		return ret;
 	}
 
-	sma1303->attr_grp = &sma1303_attr_group;
-	ret = sysfs_create_group(sma1303->kobj, sma1303->attr_grp);
+	ret = devm_device_add_group(&client->dev, &sma1303_attr_group);
 	if (ret) {
 		dev_err(&client->dev,
 			"failed to create attribute group [%d]\n", ret);
-		sma1303->attr_grp = NULL;
+		return ret;
 	}
 
 	return ret;

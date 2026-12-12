@@ -67,6 +67,8 @@ static void wacom_report(struct wacom_w9019 *wac, const u8 *data)
 	struct input_dev *input = wac->input;
 	int x, y, pressure, prox, stylus, rubber;
 	int tmp;
+	u32 lim_x = wac->invert[2] ? wac->max_y : wac->max_x;
+	u32 lim_y = wac->invert[2] ? wac->max_x : wac->max_y;
 
 	/* Softkey report: ignore, handled by the tablet keys. */
 	if (data[5] & WACOM_SOFTKEY)
@@ -89,7 +91,7 @@ static void wacom_report(struct wacom_w9019 *wac, const u8 *data)
 		y = tmp;
 	}
 
-	if (x < 0 || y < 0 || x > (int)wac->max_x || y > (int)wac->max_y)
+	if (x < 0 || y < 0 || x > (int)lim_x || y > (int)lim_y)
 		return;
 
 	prox = !!(data[0] & WACOM_STATUS_PROX);
@@ -105,7 +107,6 @@ static void wacom_report(struct wacom_w9019 *wac, const u8 *data)
 
 	input_report_key(input, BTN_TOUCH, pressure > 0);
 	input_report_key(input, BTN_STYLUS, stylus);
-	input_report_key(input, BTN_STYLUS2, !!(data[3] & 0x01));
 	input_report_key(input, BTN_TOOL_PEN, !rubber && (prox || pressure));
 	input_report_key(input, BTN_TOOL_RUBBER, rubber && (prox || pressure));
 	input_sync(input);
@@ -132,7 +133,6 @@ static int wacom_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct wacom_w9019 *wac;
-	struct regulator *vdd, *fwe;
 	u32 coords[2] = { 21658, 13536 };
 	int ret;
 
@@ -152,19 +152,13 @@ static int wacom_probe(struct i2c_client *client)
 	wac->max_x = coords[0];
 	wac->max_y = coords[1];
 
-	vdd = devm_regulator_get_optional(dev, "vdd");
-	if (!IS_ERR(vdd)) {
-		ret = regulator_enable(vdd);
-		if (ret)
-			return ret;
-	}
+	ret = devm_regulator_get_enable_optional(dev, "vdd");
+	if (ret)
+		return dev_err_probe(dev, ret, "failed to enable vdd\n");
 
-	fwe = devm_regulator_get_optional(dev, "fwe");
-	if (!IS_ERR(fwe)) {
-		ret = regulator_enable(fwe);
-		if (ret)
-			return ret;
-	}
+	ret = devm_regulator_get_enable_optional(dev, "fwe");
+	if (ret)
+		return dev_err_probe(dev, ret, "failed to enable fwe\n");
 
 	wacom_query(wac);
 
@@ -179,11 +173,15 @@ static int wacom_probe(struct i2c_client *client)
 
 	input_set_capability(wac->input, EV_KEY, BTN_TOUCH);
 	input_set_capability(wac->input, EV_KEY, BTN_STYLUS);
-	input_set_capability(wac->input, EV_KEY, BTN_STYLUS2);
 	input_set_capability(wac->input, EV_KEY, BTN_TOOL_PEN);
 	input_set_capability(wac->input, EV_KEY, BTN_TOOL_RUBBER);
-	input_set_abs_params(wac->input, ABS_X, 0, wac->max_x, 0, 0);
-	input_set_abs_params(wac->input, ABS_Y, 0, wac->max_y, 0, 0);
+	/* With wacom,invert[2] the axes are swapped, so the reported
+	 * limits must be swapped as well (matches the 3.18 Samsung driver).
+	 */
+	input_set_abs_params(wac->input, ABS_X, 0,
+			     wac->invert[2] ? wac->max_y : wac->max_x, 0, 0);
+	input_set_abs_params(wac->input, ABS_Y, 0,
+			     wac->invert[2] ? wac->max_x : wac->max_y, 0, 0);
 	input_set_abs_params(wac->input, ABS_PRESSURE, 0, 2047, 0, 0);
 	input_set_abs_params(wac->input, ABS_DISTANCE, 0, 255, 0, 0);
 	input_set_abs_params(wac->input, ABS_TILT_X, -127, 127, 0, 0);

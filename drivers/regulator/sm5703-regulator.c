@@ -139,7 +139,6 @@ static int sm5703_reg_probe(struct platform_device *pdev)
 	reg->desc.n_voltages = n_voltages;
 	reg->desc.volt_table = table;
 	reg->desc.min_uV = min_uV;
-	reg->desc.max_uV = max_uV;
 
 	config.dev = dev;
 	config.driver_data = reg;

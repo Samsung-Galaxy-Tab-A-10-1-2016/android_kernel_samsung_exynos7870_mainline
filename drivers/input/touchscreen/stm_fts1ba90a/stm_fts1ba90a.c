@@ -113,6 +113,7 @@ static void fts1ba90a_release_all_fingers(struct fts1ba90a_data *ts)
 		input_mt_slot(ts->input, i);
 		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
 	}
+	input_mt_sync_frame(ts->input);
 	input_sync(ts->input);
 }
 
@@ -185,6 +186,7 @@ static irqreturn_t fts1ba90a_irq_thread(int irq, void *dev_id)
 		}
 	}
 
+	input_mt_sync_frame(ts->input);
 	input_sync(ts->input);
 	mutex_unlock(&ts->lock);
 
@@ -300,11 +302,16 @@ static int fts1ba90a_suspend(struct device *dev)
 
 	mutex_lock(&ts->lock);
 	ts->suspended = true;
+	mutex_unlock(&ts->lock);
+
+	/* The threaded IRQ waits on ts->lock: never disable_irq() while
+	 * holding it, otherwise suspend deadlocks against synchronize_irq().
+	 */
 	disable_irq(ts->client->irq);
+
 	fts1ba90a_write_cmd(ts->client, FTS_CMD_SENSE_OFF);
 	fts1ba90a_release_all_fingers(ts);
 	fts1ba90a_power_ctrl(ts, false);
-	mutex_unlock(&ts->lock);
 
 	return 0;
 }

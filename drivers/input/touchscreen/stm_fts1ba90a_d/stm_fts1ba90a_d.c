@@ -112,6 +112,7 @@ static void d_fts_release_all_fingers(struct d_fts_data *ts)
 		input_mt_slot(ts->input, i);
 		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
 	}
+	input_mt_sync_frame(ts->input);
 	input_sync(ts->input);
 }
 
@@ -184,6 +185,7 @@ static irqreturn_t d_fts_irq_thread(int irq, void *dev_id)
 		}
 	}
 
+	input_mt_sync_frame(ts->input);
 	input_sync(ts->input);
 	mutex_unlock(&ts->lock);
 
@@ -299,11 +301,16 @@ static int d_fts_suspend(struct device *dev)
 
 	mutex_lock(&ts->lock);
 	ts->suspended = true;
+	mutex_unlock(&ts->lock);
+
+	/* The threaded IRQ waits on ts->lock: never disable_irq() while
+	 * holding it, otherwise suspend deadlocks against synchronize_irq().
+	 */
 	disable_irq(ts->client->irq);
+
 	d_fts_write_cmd(ts->client, D_FTS_CMD_SENSE_OFF);
 	d_fts_release_all_fingers(ts);
 	d_fts_power_ctrl(ts, false);
-	mutex_unlock(&ts->lock);
 
 	return 0;
 }

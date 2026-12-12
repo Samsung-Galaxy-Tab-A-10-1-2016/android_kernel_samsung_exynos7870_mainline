@@ -78,6 +78,7 @@ static void sec_vib_start(struct sec_vib *vib, int timeout)
 		timeout = vib->max_timeout;
 
 	hrtimer_cancel(&vib->timer);
+	cancel_work_sync(&vib->work);
 	sec_vib_set(vib, true);
 	hrtimer_start(&vib->timer, ms_to_ktime(timeout), HRTIMER_MODE_REL);
 }
