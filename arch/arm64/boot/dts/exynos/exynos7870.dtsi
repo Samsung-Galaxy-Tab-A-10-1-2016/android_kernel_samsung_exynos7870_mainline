@@ -1405,8 +1405,7 @@
 			clocks = <&cmu_dispaud CLK_GOUT_DISPAUD_APB_AUD_AMP>;
 			clock-names = "apb_pclk";
 
-			resets = <&dispaud_reset 3>;
-			reset-names = "dma";
+
 		};
 
 		i2s0: i2s@148a0000 {
