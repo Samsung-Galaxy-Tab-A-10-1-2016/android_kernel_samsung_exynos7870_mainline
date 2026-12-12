@@ -1635,6 +1635,13 @@ static int __init gtaxl_fb_late_initcall(void)
 }
 late_initcall(gtaxl_fb_late_initcall);
 
+/* Draw again after fbcon has taken over the screen (not cancelled). */
+static void gtaxl_fb_after_panic_fn(struct timer_list *t)
+{
+	gtaxl_fb_marker(0x00ff8000); /* orange: kernel alive at 8s */
+}
+static DEFINE_TIMER(gtaxl_fb_after_timer, gtaxl_fb_after_panic_fn);
+
 static void gtaxl_debug_panic_fn(struct timer_list *t)
 {
 	gtaxl_fb_marker(0x00ff00ff);
@@ -1645,6 +1652,7 @@ static DEFINE_TIMER(gtaxl_debug_timer, gtaxl_debug_panic_fn);
 static int __init gtaxl_debug_panic_init(void)
 {
 	gtaxl_fb_marker(0x00ff0000);
+	mod_timer(&gtaxl_fb_after_timer, jiffies + 8 * HZ);
 	mod_timer(&gtaxl_debug_timer, jiffies + 20 * HZ);
 	pr_emerg("gtaxl debug panic timer armed\n");
 	return 0;
