@@ -1469,6 +1469,24 @@ void gtaxl_trace_stage(const char *s)
 }
 EXPORT_SYMBOL_GPL(gtaxl_trace_stage);
 
+/* printk console: mirror init/userspace log lines onto the framebuffer.
+ * Only enabled after SYSTEM_RUNNING so the early-boot flood is skipped. */
+static unsigned int gtaxl_log_row = 3;
+void gtaxl_trace_kmsg(const char *msg)
+{
+	unsigned int r;
+
+	if (!gtaxl_fb || system_state < SYSTEM_RUNNING)
+		return;
+	if (gtaxl_log_row >= 108) {
+		for (r = 3; r < 108; r++)
+			gtaxl_fb_row(r, "");
+		gtaxl_log_row = 3;
+	}
+	gtaxl_fb_row(gtaxl_log_row++, msg);
+}
+EXPORT_SYMBOL_GPL(gtaxl_trace_kmsg);
+
 /* reboot tracer: shows who requested the reboot and with what reason. */
 void gtaxl_trace_reboot(const char *cmd, const char *comm, int pid)
 {

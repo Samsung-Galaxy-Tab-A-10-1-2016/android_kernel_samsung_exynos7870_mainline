@@ -2465,7 +2465,20 @@ asmlinkage __visible int _printk(const char *fmt, ...)
 {
 	va_list args;
 	int r;
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+	char gtaxl_buf[256];
+	va_list gtaxl_args;
+#endif
 
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+	va_copy(gtaxl_args, args);
+	vsnprintf(gtaxl_buf, sizeof(gtaxl_buf), fmt, gtaxl_args);
+	va_end(gtaxl_args);
+	{
+		extern void gtaxl_trace_kmsg(const char *);
+		gtaxl_trace_kmsg(gtaxl_buf);
+	}
+#endif
 	va_start(args, fmt);
 	r = vprintk(fmt, args);
 	va_end(args);
