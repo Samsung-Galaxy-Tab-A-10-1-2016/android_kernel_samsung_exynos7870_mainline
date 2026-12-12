@@ -23,6 +23,12 @@
 	};
 
 	chosen {
+		/* Samsung bootloader passes initrd via ATAG (0x43000000,
+		 * 0x15e6de). Mainline arm64 ignores ATAGs, so provide the
+		 * same location through the DT chosen node.
+		 */
+		linux,initrd-start = <0x0 0x43000000>;
+		linux,initrd-end = <0x0 0x4315e6de>;
 		ranges;
 		#address-cells = <2>;
 		#size-cells = <1>;
