@@ -29,19 +29,19 @@ static const struct mfd_cell sm5703_devs[] = {
 		.of_compatible = "siliconmitus,sm5703-fled",
 	},
 	{
-		.name = "sm5703-regulator",
+		.name = "sm5703-ldo1",
 		.of_compatible = "siliconmitus,sm5703-ldo1",
 	},
 	{
-		.name = "sm5703-regulator",
+		.name = "sm5703-ldo2",
 		.of_compatible = "siliconmitus,sm5703-ldo2",
 	},
 	{
-		.name = "sm5703-regulator",
+		.name = "sm5703-ldo3",
 		.of_compatible = "siliconmitus,sm5703-ldo3",
 	},
 	{
-		.name = "sm5703-regulator",
+		.name = "sm5703-buck",
 		.of_compatible = "siliconmitus,sm5703-buck",
 	},
 };

@@ -52,6 +52,9 @@
 		sx9306-i2c,ch-sub1 = <0xff>;
 	};
 
+};
+
+&i2c4 {
 	fuelgauge@71 {
 		battery,capacity_max = <990>;
 		battery,capacity_max_margin = <300>;

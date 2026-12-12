@@ -800,7 +800,7 @@
 			clock-names = "oscclk", "mfc", "mscl";
 		};
 
-		mmc0: mmc@13540000 {
+		mmc0: dwmmc0@13540000 {
 			compatible = "samsung,exynos7870-dw-mshc-smu";
 			reg = <0x13540000 0x2000>;
 			interrupts = <GIC_SPI 245 IRQ_TYPE_LEVEL_HIGH>;
@@ -812,7 +812,7 @@
 			status = "disabled";
 		};
 
-		mmc1: mmc@13550000 {
+		mmc1: dwmmc1@13550000 {
 			compatible = "samsung,exynos7870-dw-mshc-smu";
 			reg = <0x13550000 0x2000>;
 			interrupts = <GIC_SPI 246 IRQ_TYPE_LEVEL_HIGH>;
@@ -824,7 +824,7 @@
 			status = "disabled";
 		};
 
-		mmc2: mmc@13560000 {
+		mmc2: dwmmc2@13560000 {
 			compatible = "samsung,exynos7870-dw-mshc-smu";
 			reg = <0x13560000 0x2000>;
 			interrupts = <GIC_SPI 247 IRQ_TYPE_LEVEL_HIGH>;

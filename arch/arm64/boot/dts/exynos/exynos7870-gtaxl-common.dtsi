@@ -101,11 +101,12 @@
 		#address-cells = <2>;
 		#size-cells = <1>;
 
-		ramoops@46e00000 {
+		ramoops@46a00000 {
 			compatible = "ramoops";
-			reg = <0x0 0x46e00000 0x8000>;
-			console-size = <0x4000>;
-			pmsg-size = <0x4000>;
+			reg = <0x0 0x46a00000 0x8000>;
+			record-size = <0x6000>;
+			console-size = <0x1000>;
+			pmsg-size = <0x1000>;
 		};
 
 		cont_splash_mem: framebuffer@67000000 {
