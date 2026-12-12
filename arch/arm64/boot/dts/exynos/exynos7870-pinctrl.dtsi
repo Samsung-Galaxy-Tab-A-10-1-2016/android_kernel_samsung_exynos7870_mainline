@@ -112,6 +112,12 @@
 		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
 	};
 
+	gripwifi_int: gripwifi-int-pins {
+		samsung,pins = "gpa2-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+
 	nfc_int: nfc-int-pins {
 		samsung,pins = "gpa2-6";
 		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;

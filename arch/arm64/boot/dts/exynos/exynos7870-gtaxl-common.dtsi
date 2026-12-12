@@ -510,3 +510,27 @@
 	vdd33-supply = <&vdd_ldo8>;
 	status = "okay";
 };
+
+&i2c6 {
+	samsung,i2c-sda-delay = <100>;
+	samsung,i2c-max-bus-freq = <400000>;
+	status = "okay";
+
+	/* WiFi grip sensor (SX9306), present on all gtaxl boards. */
+	sx9306_wifi@2b {
+		compatible = "sx9306_wifi-i2c";
+		reg = <0x2b>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&gripwifi_int>;
+		interrupt-parent = <&gpa2>;
+		interrupts = <3 IRQ_TYPE_LEVEL_LOW>;
+		sx9306_wifi-i2c,nirq-gpio = <&gpa2 3 GPIO_ACTIVE_HIGH>;
+		sx9306_wifi-i2c,ctrl0 = <0x24>;
+		sx9306_wifi-i2c,ctrl2 = <0x57>;
+		sx9306_wifi-i2c,ctrl3 = <0x02>;
+		sx9306_wifi-i2c,ctrl5 = <0x17>;
+		sx9306_wifi-i2c,normal-thd = <8>;
+		sx9306_wifi-i2c,ch-main = <2>;
+		sx9306_wifi-i2c,ch-sub1 = <0xff>;
+	};
+};
