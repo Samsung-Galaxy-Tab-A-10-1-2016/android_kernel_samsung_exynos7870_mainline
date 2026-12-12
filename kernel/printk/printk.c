@@ -2470,6 +2470,7 @@ asmlinkage __visible int _printk(const char *fmt, ...)
 	va_list gtaxl_args;
 #endif
 
+	va_start(args, fmt);
 #ifdef CONFIG_GTAXL_BOOT_TRACE
 	va_copy(gtaxl_args, args);
 	vsnprintf(gtaxl_buf, sizeof(gtaxl_buf), fmt, gtaxl_args);
@@ -2479,7 +2480,6 @@ asmlinkage __visible int _printk(const char *fmt, ...)
 		gtaxl_trace_kmsg(gtaxl_buf);
 	}
 #endif
-	va_start(args, fmt);
 	r = vprintk(fmt, args);
 	va_end(args);
 
