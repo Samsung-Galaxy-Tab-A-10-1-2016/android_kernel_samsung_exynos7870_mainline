@@ -1601,14 +1601,50 @@ void __weak free_initmem(void)
  * 20s after arch_initcall, panic. CONFIG_PANIC_TIMEOUT then warm-reboots the
  * tablet so pstore keeps the log. kernel_init() cancels it when userspace starts.
  */
+
+/* GTAXL debug: draw a solid colour bar into the bootloader framebuffer.
+ * Colours show how far boot got without any serial console:
+ * red=arch_initcall, green=device_initcall, blue=late_initcall,
+ * yellow=kernel_init (PID 1 about to start), magenta=20s timer.
+ */
+static void __iomem *gtaxl_fb_base;
+static void gtaxl_fb_marker(u32 colour)
+{
+	volatile u32 *p;
+	int x, y;
+
+	if (!gtaxl_fb_base)
+		gtaxl_fb_base = ioremap(0x67000000, 1200 * 1920 * 4);
+	if (IS_ERR(gtaxl_fb_base) || !gtaxl_fb_base)
+		return;
+	p = (volatile u32 *)gtaxl_fb_base;
+	for (y = 0; y < 60; y++)
+		for (x = 0; x < 300; x++)
+			p[y * 1200 + x] = colour;
+}
+static int __init gtaxl_fb_device_initcall(void)
+{
+	gtaxl_fb_marker(0x0000ff00);
+	return 0;
+}
+device_initcall(gtaxl_fb_device_initcall);
+static int __init gtaxl_fb_late_initcall(void)
+{
+	gtaxl_fb_marker(0x000000ff);
+	return 0;
+}
+late_initcall(gtaxl_fb_late_initcall);
+
 static void gtaxl_debug_panic_fn(struct timer_list *t)
 {
+	gtaxl_fb_marker(0x00ff00ff);
 	panic("GTAXL DEBUG: init was NOT reached within 20s");
 }
 static DEFINE_TIMER(gtaxl_debug_timer, gtaxl_debug_panic_fn);
 
 static int __init gtaxl_debug_panic_init(void)
 {
+	gtaxl_fb_marker(0x00ff0000);
 	mod_timer(&gtaxl_debug_timer, jiffies + 20 * HZ);
 	pr_emerg("gtaxl debug panic timer armed\n");
 	return 0;
@@ -1650,6 +1686,7 @@ static int __ref kernel_init(void *unused)
 	do_sysctl_args();
 
 	timer_delete_sync(&gtaxl_debug_timer);
+	gtaxl_fb_marker(0x00ffff00);
 	pr_emerg("GTAXL DEBUG: reached kernel_init exec stage\n");
 
 	if (ramdisk_execute_command) {
