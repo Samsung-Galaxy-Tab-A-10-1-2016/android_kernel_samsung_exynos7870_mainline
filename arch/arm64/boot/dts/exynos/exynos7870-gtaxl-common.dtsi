@@ -23,6 +23,8 @@
 	};
 
 	chosen {
+		linux,initrd-start = <0x0 0x11000000>;
+		linux,initrd-end = <0x0 0x1115e6de>;
 		ranges;
 		#address-cells = <2>;
 		#size-cells = <1>;

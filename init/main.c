@@ -24,6 +24,8 @@
 #include <linux/string.h>
 #include <linux/ctype.h>
 #include <linux/delay.h>
+#include <linux/panic.h>
+#include <linux/timer.h>
 #include <linux/ioport.h>
 #include <linux/init.h>
 #include <linux/initrd.h>
@@ -1743,3 +1745,21 @@ static noinline void __init kernel_init_freeable(void)
 
 	integrity_load_keys();
 }
+
+/* GTAXL debug: force a pstore kmsg dump if userspace never starts. */
+static void gtaxl_debug_panic_fn(struct timer_list *t)
+{
+	panic("gtaxl debug: userspace did not start within 20s");
+}
+static DEFINE_TIMER(gtaxl_debug_timer, gtaxl_debug_panic_fn);
+
+static int __init gtaxl_debug_panic_init(void)
+{
+	if (!strstr(boot_command_line, "gtaxl_debug_panic"))
+		return 0;
+	mod_timer(&gtaxl_debug_timer, jiffies + 20 * HZ);
+	pr_emerg("gtaxl debug panic timer armed\n");
+	return 0;
+}
+late_initcall_sync(gtaxl_debug_panic_init);
+
