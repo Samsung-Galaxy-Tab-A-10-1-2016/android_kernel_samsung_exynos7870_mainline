@@ -158,6 +158,12 @@
 	#address-cells = <1>;
 	#size-cells = <0>;
 
+	/* samsung-dsim requires both supplies; stock 3.18 took them from
+	 * platform data. Buck1 is the 1.1V core rail, LDO27 the 1.8V IO rail.
+	 */
+	vddcore-supply = <&vdd_buck1>;
+	vddio-supply = <&vdd_ldo27>;
+
 	samsung,burst-clock-frequency = <980000000>;
 	samsung,esc-clock-frequency = <16000000>;
 
