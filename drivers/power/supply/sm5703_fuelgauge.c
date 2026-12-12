@@ -95,7 +95,10 @@ static enum power_supply_property sm5703_fg_props[] = {
 };
 
 static const struct power_supply_desc sm5703_fg_desc = {
-	.name = "sm5703-fuelgauge",
+	/* Expose the standard Android battery name so the health HAL
+	 * and the vendor's power HAL find it without a shim.
+	 */
+	.name = "battery",
 	.type = POWER_SUPPLY_TYPE_BATTERY,
 	.properties = sm5703_fg_props,
 	.num_properties = ARRAY_SIZE(sm5703_fg_props),

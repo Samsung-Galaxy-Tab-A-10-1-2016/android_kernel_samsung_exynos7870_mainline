@@ -994,5 +994,6 @@ config INPUT_STPMIC1_ONKEY
 
 source "drivers/input/misc/sec_vib/Kconfig"
 source "drivers/input/misc/sx9306/Kconfig"
+source "drivers/input/misc/k2hh/Kconfig"
 
 endif

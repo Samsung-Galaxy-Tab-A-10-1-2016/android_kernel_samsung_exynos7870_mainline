@@ -47,3 +47,16 @@
 	};
 };
 
+&i2c7 {
+	k2hh@1d {
+		compatible = "k2hh-i2c";
+		reg = <0x1d>;
+		k2hh,axis_map_x = <0>;
+		k2hh,axis_map_y = <1>;
+		k2hh,axis_map_z = <2>;
+		k2hh,negate_x = <0>;
+		k2hh,negate_y = <0>;
+		k2hh,negate_z = <1>;
+		k2hh,poll_interval = <100>;
+	};
+};

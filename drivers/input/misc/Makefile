@@ -96,4 +96,5 @@ obj-$(CONFIG_INPUT_XEN_KBDDEV_FRONTEND)	+= xen-kbdfront.o
 obj-$(CONFIG_INPUT_YEALINK)		+= yealink.o
 obj-$(CONFIG_INPUT_SEC_VIB)		+= sec_vib/
 obj-$(CONFIG_INPUT_SX9306)		+= sx9306/
+obj-$(CONFIG_INPUT_K2HH)		+= k2hh/
 obj-$(CONFIG_INPUT_IDEAPAD_SLIDEBAR)	+= ideapad_slidebar.o

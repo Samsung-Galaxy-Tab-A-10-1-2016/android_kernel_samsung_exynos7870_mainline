@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config INPUT_K2HH
+	tristate "STMicroelectronics K2HH accelerometer (Exynos7870 tablets)"
+	depends on I2C
+	default y
+	help
+	  Say Y here to enable the STMicroelectronics K2HH 3-axis
+	  accelerometer found on early Galaxy Tab A 10.1 (2016) boards.
+	  The sensor is polled and reported through the input subsystem,
+	  preserving the axis mapping and sign configuration from the
+	  Samsung device tree.
