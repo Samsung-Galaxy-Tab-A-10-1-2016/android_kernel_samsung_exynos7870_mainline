@@ -1603,8 +1603,7 @@ void __weak free_initmem(void)
  */
 static void gtaxl_debug_panic_fn(struct timer_list *t)
 {
-	pr_emerg("GTAXL DEBUG: timer fired - dumping kmsg to pstore\n");
-	kmsg_dump(KMSG_DUMP_OOPS);
+	panic("GTAXL DEBUG: init was NOT reached within 20s");
 }
 static DEFINE_TIMER(gtaxl_debug_timer, gtaxl_debug_panic_fn);
 
@@ -1651,8 +1650,7 @@ static int __ref kernel_init(void *unused)
 	do_sysctl_args();
 
 	timer_delete_sync(&gtaxl_debug_timer);
-	pr_emerg("GTAXL DEBUG: reached kernel_init exec stage - dumping kmsg\n");
-	kmsg_dump(KMSG_DUMP_OOPS);
+	pr_emerg("GTAXL DEBUG: reached kernel_init exec stage\n");
 
 	if (ramdisk_execute_command) {
 		ret = run_init_process(ramdisk_execute_command);
