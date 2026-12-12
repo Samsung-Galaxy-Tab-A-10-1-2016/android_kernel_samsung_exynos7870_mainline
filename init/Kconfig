@@ -2240,3 +2240,14 @@ config ARCH_HAS_SYSCALL_WRAPPER
 	def_bool n
 
 source "init/Kconfig.gki"
+
+config GTAXL_BOOT_TRACE
+	bool "Show the running initcall/probe on the bootloader framebuffer"
+	depends on ARM64 && KALLSYMS
+	select FONT_SUPPORT
+	select FONT_8x16
+	help
+	  Temporary diagnostic for tablets without a serial console: writes
+	  the name of the initcall and driver probe in progress onto the
+	  framebuffer left by the bootloader (Samsung exynos7870, 0x67000000).
+	  Say N unless you are debugging an early boot hang.

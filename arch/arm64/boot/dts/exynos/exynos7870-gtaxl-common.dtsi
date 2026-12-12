@@ -228,6 +228,8 @@
 				regulator-min-microvolt = <500000>;
 				regulator-max-microvolt = <1300000>;
 				regulator-always-on;
+				regulator-boot-on;
+				regulator-ramp-delay = <12000>;
 			};
 
 			vdd_buck2: buck2 {
@@ -235,6 +237,8 @@
 				regulator-min-microvolt = <500000>;
 				regulator-max-microvolt = <1300000>;
 				regulator-always-on;
+				regulator-boot-on;
+				regulator-ramp-delay = <12000>;
 			};
 
 			vdd_buck3: buck3 {
@@ -242,6 +246,8 @@
 				regulator-min-microvolt = <500000>;
 				regulator-max-microvolt = <1300000>;
 				regulator-always-on;
+				regulator-boot-on;
+				regulator-ramp-delay = <12000>;
 			};
 
 			vdd_buck4: buck4 {
@@ -249,6 +255,8 @@
 				regulator-min-microvolt = <1200000>;
 				regulator-max-microvolt = <1500000>;
 				regulator-always-on;
+				regulator-boot-on;
+				regulator-ramp-delay = <12000>;
 			};
 
 			vdd_buck5: buck5 {
@@ -256,6 +264,8 @@
 				regulator-min-microvolt = <1800000>;
 				regulator-max-microvolt = <2100000>;
 				regulator-always-on;
+				regulator-boot-on;
+				regulator-ramp-delay = <12000>;
 			};
 
 			vdd_ldo2: ldo2 {
@@ -552,4 +562,41 @@
 		compatible = "sm,sm5703";
 		reg = <0x71>;
 	};
+};
+
+/*
+ * BUCK1 is the shared CL0/CL1 CPU rail (stock gtaxl DTS: BUCK1 has two
+ * expected consumers, BUCK2 four = INT/MIF/DISP/G3D). Without cpu-supply
+ * cpufreq changes the frequency but never the voltage.
+ */
+&cpu0 {
+	cpu-supply = <&vdd_buck1>;
+};
+
+&cpu1 {
+	cpu-supply = <&vdd_buck1>;
+};
+
+&cpu2 {
+	cpu-supply = <&vdd_buck1>;
+};
+
+&cpu3 {
+	cpu-supply = <&vdd_buck1>;
+};
+
+&cpu4 {
+	cpu-supply = <&vdd_buck1>;
+};
+
+&cpu5 {
+	cpu-supply = <&vdd_buck1>;
+};
+
+&cpu6 {
+	cpu-supply = <&vdd_buck1>;
+};
+
+&cpu7 {
+	cpu-supply = <&vdd_buck1>;
 };

@@ -24,11 +24,13 @@
 #include <linux/string.h>
 #include <linux/ctype.h>
 #include <linux/delay.h>
-#include <linux/panic.h>
-#include <linux/kmsg_dump.h>
-#include <linux/timer.h>
 #include <linux/ioport.h>
 #include <linux/init.h>
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+#include <linux/font.h>
+#include <linux/io.h>
+#include <linux/sched/clock.h>
+#endif
 #include <linux/initrd.h>
 #include <linux/memblock.h>
 #include <linux/acpi.h>
@@ -1395,6 +1397,92 @@ static inline void do_trace_initcall_level(const char *level)
 }
 #endif /* !TRACEPOINTS_ENABLED */
 
+
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+/*
+ * TEMPORARY boot diagnostic for the SM-T585 (no UART available): print the
+ * initcall / driver probe that is running onto the bootloader framebuffer
+ * (set up by S-Boot at 0x67000000, 1200x1920 XRGB8888, see the "chosen"
+ * node). When the kernel hangs the last text stays on the screen, so a
+ * photo of it shows exactly where boot stopped. Remove together with
+ * CONFIG_GTAXL_BOOT_TRACE once the tablet boots.
+ */
+#define GTAXL_FB_PHYS	0x67000000UL
+#define GTAXL_FB_W	1200
+#define GTAXL_FB_H	1920
+#define GTAXL_COLS	74	/* 74 * 16 px = 1184 px */
+
+static u32 __iomem *gtaxl_fb;
+static unsigned int gtaxl_seq;
+
+static void gtaxl_fb_row(unsigned int row, const char *s)
+{
+	const struct font_desc *font = &font_vga_8x16;
+	unsigned int col, x, y;
+	bool end = false;
+
+	if (system_state >= SYSTEM_RUNNING)
+		return;
+	if (!gtaxl_fb) {
+		gtaxl_fb = ioremap_wc(GTAXL_FB_PHYS,
+				      GTAXL_FB_W * GTAXL_FB_H * 4);
+		if (!gtaxl_fb)
+			return;
+	}
+
+	for (col = 0; col < GTAXL_COLS; col++) {
+		unsigned char c = ' ';
+		const unsigned char *glyph;
+
+		if (!end && s[col])
+			c = s[col];
+		else
+			end = true;
+		glyph = font->data + c * font->height;
+
+		for (y = 0; y < 16; y++) {
+			u32 bits = glyph[y];
+			u32 __iomem *line0 = gtaxl_fb +
+				(row * 32 + y * 2) * GTAXL_FB_W + col * 16;
+			u32 __iomem *line1 = line0 + GTAXL_FB_W;
+
+			for (x = 0; x < 8; x++) {
+				u32 px = (bits & (0x80 >> x)) ? 0x00ffffff : 0;
+
+				writel_relaxed(px, line0 + x * 2);
+				writel_relaxed(px, line0 + x * 2 + 1);
+				writel_relaxed(px, line1 + x * 2);
+				writel_relaxed(px, line1 + x * 2 + 1);
+			}
+		}
+	}
+	wmb();	/* make sure the text is out before the next (maybe fatal) step */
+}
+
+static void gtaxl_trace_initcall(initcall_t fn)
+{
+	char buf[GTAXL_COLS + 1];
+
+	gtaxl_seq++;
+	scnprintf(buf, sizeof(buf), "INITCALL %u %ps", gtaxl_seq, fn);
+	gtaxl_fb_row(0, buf);
+	scnprintf(buf, sizeof(buf), "T=%llu ms", local_clock() / 1000000);
+	gtaxl_fb_row(2, buf);
+}
+
+/* called from drivers/base/dd.c */
+void gtaxl_trace_probe(const char *drv, const char *dev);
+void gtaxl_trace_probe(const char *drv, const char *dev)
+{
+	char buf[GTAXL_COLS + 1];
+
+	scnprintf(buf, sizeof(buf), "PROBE %s  %s", drv, dev);
+	gtaxl_fb_row(1, buf);
+}
+#else
+static inline void gtaxl_trace_initcall(initcall_t fn) { }
+#endif /* CONFIG_GTAXL_BOOT_TRACE */
+
 int __init_or_module do_one_initcall(initcall_t fn)
 {
 	int count = preempt_count();
@@ -1404,6 +1492,7 @@ int __init_or_module do_one_initcall(initcall_t fn)
 	if (initcall_blacklisted(fn))
 		return -EPERM;
 
+	gtaxl_trace_initcall(fn);
 	do_trace_initcall_start(fn);
 	ret = fn();
 	do_trace_initcall_finish(fn, ret);
@@ -1596,69 +1685,6 @@ void __weak free_initmem(void)
 	free_initmem_default(POISON_FREE_INITMEM);
 }
 
-/*
- * GTAXL debug (remove once boot is understood): if PID 1 has not been reached
- * 20s after arch_initcall, panic. CONFIG_PANIC_TIMEOUT then warm-reboots the
- * tablet so pstore keeps the log. kernel_init() cancels it when userspace starts.
- */
-
-/* GTAXL debug: draw a solid colour bar into the bootloader framebuffer.
- * Colours show how far boot got without any serial console:
- * red=arch_initcall, green=device_initcall, blue=late_initcall,
- * yellow=kernel_init (PID 1 about to start), magenta=20s timer.
- */
-static void __iomem *gtaxl_fb_base;
-static void gtaxl_fb_marker(u32 colour)
-{
-	volatile u32 *p;
-	int x, y;
-
-	if (!gtaxl_fb_base)
-		gtaxl_fb_base = ioremap(0x67000000, 1200 * 1920 * 4);
-	if (IS_ERR(gtaxl_fb_base) || !gtaxl_fb_base)
-		return;
-	p = (volatile u32 *)gtaxl_fb_base;
-	for (y = 0; y < 60; y++)
-		for (x = 0; x < 300; x++)
-			p[y * 1200 + x] = colour;
-}
-static int __init gtaxl_fb_device_initcall(void)
-{
-	gtaxl_fb_marker(0x0000ff00);
-	return 0;
-}
-device_initcall(gtaxl_fb_device_initcall);
-static int __init gtaxl_fb_late_initcall(void)
-{
-	gtaxl_fb_marker(0x000000ff);
-	return 0;
-}
-late_initcall(gtaxl_fb_late_initcall);
-
-/* Draw again after fbcon has taken over the screen (not cancelled). */
-static void gtaxl_fb_after_panic_fn(struct timer_list *t)
-{
-	gtaxl_fb_marker(0x00ff8000); /* orange: kernel alive at 8s */
-}
-static DEFINE_TIMER(gtaxl_fb_after_timer, gtaxl_fb_after_panic_fn);
-
-static void gtaxl_debug_panic_fn(struct timer_list *t)
-{
-	gtaxl_fb_marker(0x00ff00ff);
-	panic("GTAXL DEBUG: init was NOT reached within 20s");
-}
-static DEFINE_TIMER(gtaxl_debug_timer, gtaxl_debug_panic_fn);
-
-static int __init gtaxl_debug_panic_init(void)
-{
-	gtaxl_fb_marker(0x00ff0000);
-	mod_timer(&gtaxl_fb_after_timer, jiffies + 8 * HZ);
-	mod_timer(&gtaxl_debug_timer, jiffies + 20 * HZ);
-	pr_emerg("gtaxl debug panic timer armed\n");
-	return 0;
-}
-arch_initcall(gtaxl_debug_panic_init);
-
 static int __ref kernel_init(void *unused)
 {
 	int ret;
@@ -1692,10 +1718,6 @@ static int __ref kernel_init(void *unused)
 	rcu_end_inkernel_boot();
 
 	do_sysctl_args();
-
-	timer_delete_sync(&gtaxl_debug_timer);
-	gtaxl_fb_marker(0x00ffff00);
-	pr_emerg("GTAXL DEBUG: reached kernel_init exec stage\n");
 
 	if (ramdisk_execute_command) {
 		ret = run_init_process(ramdisk_execute_command);

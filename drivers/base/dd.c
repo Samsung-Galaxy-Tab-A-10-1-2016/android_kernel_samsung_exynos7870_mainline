@@ -662,6 +662,10 @@ static int call_driver_probe(struct device *dev, const struct device_driver *drv
 	return ret;
 }
 
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+void gtaxl_trace_probe(const char *drv, const char *dev);	/* init/main.c */
+#endif
+
 static int really_probe(struct device *dev, const struct device_driver *drv)
 {
 	bool test_remove = IS_ENABLED(CONFIG_DEBUG_TEST_DRIVER_REMOVE) &&
@@ -677,6 +681,10 @@ static int really_probe(struct device *dev, const struct device_driver *drv)
 		dev_dbg(dev, "Driver %s force probe deferral\n", drv->name);
 		return -EPROBE_DEFER;
 	}
+
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+	gtaxl_trace_probe(drv->name, dev_name(dev));
+#endif
 
 	link_ret = device_links_check_suppliers(dev);
 	if (link_ret == -EPROBE_DEFER)
