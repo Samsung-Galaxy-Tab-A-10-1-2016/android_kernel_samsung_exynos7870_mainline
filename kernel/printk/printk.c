@@ -2472,12 +2472,14 @@ asmlinkage __visible int _printk(const char *fmt, ...)
 
 	va_start(args, fmt);
 #ifdef CONFIG_GTAXL_BOOT_TRACE
-	va_copy(gtaxl_args, args);
-	vsnprintf(gtaxl_buf, sizeof(gtaxl_buf), fmt, gtaxl_args);
-	va_end(gtaxl_args);
-	{
-		extern void gtaxl_trace_kmsg(const char *);
-		gtaxl_trace_kmsg(gtaxl_buf);
+	if (system_state >= SYSTEM_RUNNING) {
+		va_copy(gtaxl_args, args);
+		vsnprintf(gtaxl_buf, sizeof(gtaxl_buf), fmt, gtaxl_args);
+		va_end(gtaxl_args);
+		{
+			extern void gtaxl_trace_kmsg(const char *);
+			gtaxl_trace_kmsg(gtaxl_buf);
+		}
 	}
 #endif
 	r = vprintk(fmt, args);
