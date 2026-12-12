@@ -1595,6 +1595,25 @@ void __weak free_initmem(void)
 	free_initmem_default(POISON_FREE_INITMEM);
 }
 
+/*
+ * GTAXL debug (remove once boot is understood): if PID 1 has not been reached
+ * 20s after arch_initcall, panic. CONFIG_PANIC_TIMEOUT then warm-reboots the
+ * tablet so pstore keeps the log. kernel_init() cancels it when userspace starts.
+ */
+static void gtaxl_debug_panic_fn(struct timer_list *t)
+{
+	panic("gtaxl debug: init not reached within 20s");
+}
+static DEFINE_TIMER(gtaxl_debug_timer, gtaxl_debug_panic_fn);
+
+static int __init gtaxl_debug_panic_init(void)
+{
+	mod_timer(&gtaxl_debug_timer, jiffies + 20 * HZ);
+	pr_emerg("gtaxl debug panic timer armed\n");
+	return 0;
+}
+arch_initcall(gtaxl_debug_panic_init);
+
 static int __ref kernel_init(void *unused)
 {
 	int ret;
@@ -1628,6 +1647,9 @@ static int __ref kernel_init(void *unused)
 	rcu_end_inkernel_boot();
 
 	do_sysctl_args();
+
+	timer_delete_sync(&gtaxl_debug_timer);
+	pr_emerg("gtaxl debug: reached kernel_init exec stage\n");
 
 	if (ramdisk_execute_command) {
 		ret = run_init_process(ramdisk_execute_command);
@@ -1745,21 +1767,3 @@ static noinline void __init kernel_init_freeable(void)
 
 	integrity_load_keys();
 }
-
-/* GTAXL debug: force a pstore kmsg dump if userspace never starts. */
-static void gtaxl_debug_panic_fn(struct timer_list *t)
-{
-	panic("gtaxl debug: userspace did not start within 20s");
-}
-static DEFINE_TIMER(gtaxl_debug_timer, gtaxl_debug_panic_fn);
-
-static int __init gtaxl_debug_panic_init(void)
-{
-	if (!strstr(boot_command_line, "gtaxl_debug_panic"))
-		return 0;
-	mod_timer(&gtaxl_debug_timer, jiffies + 20 * HZ);
-	pr_emerg("gtaxl debug panic timer armed\n");
-	return 0;
-}
-late_initcall_sync(gtaxl_debug_panic_init);
-

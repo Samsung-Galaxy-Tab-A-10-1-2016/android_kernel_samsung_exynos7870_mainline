@@ -23,8 +23,6 @@
 	};
 
 	chosen {
-		linux,initrd-start = <0x0 0x11000000>;
-		linux,initrd-end = <0x0 0x1115e6de>;
 		ranges;
 		#address-cells = <2>;
 		#size-cells = <1>;
@@ -106,6 +104,7 @@
 		ramoops@46a00000 {
 			compatible = "ramoops";
 			reg = <0x0 0x46a00000 0x8000>;
+			no-map;
 			record-size = <0x6000>;
 			console-size = <0x1000>;
 			pmsg-size = <0x1000>;
