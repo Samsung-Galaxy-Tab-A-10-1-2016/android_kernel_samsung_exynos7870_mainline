@@ -206,11 +206,6 @@
 &hsi2c0 {
 	status = "okay";
 
-	/* Capella CM3323 ambient light sensor (stock: cm3323-i2c@10). */
-	cm3323@10 {
-		compatible = "cm3323-i2c";
-		reg = <0x10>;
-	};
 
 	pmic@66 {
 		compatible = "samsung,s2mpu05-pmic";
@@ -599,4 +594,14 @@
 
 &cpu7 {
 	cpu-supply = <&vdd_buck1>;
+};
+
+&i2c7 {
+	status = "okay";
+
+	/* Capella CM3323 ambient light sensor (stock bus i2c@138d0000). */
+	cm3323@10 {
+		compatible = "cm3323-i2c";
+		reg = <0x10>;
+	};
 };
