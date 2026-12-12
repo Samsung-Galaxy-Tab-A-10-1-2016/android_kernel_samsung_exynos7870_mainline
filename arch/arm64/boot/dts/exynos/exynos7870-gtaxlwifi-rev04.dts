@@ -54,24 +54,6 @@
 };
 
 &i2c4 {
-	fuelgauge@71 {
-		battery,capacity_max = <990>;
-		battery,capacity_max_margin = <300>;
-		battery,polling_time = <10 30 30 30 3600>;
-		battery,temp_table_adc = <430 500 581 676 746 838 940 1043 1177 1310 1476 1648 1816 2002 2196
-					 2392 2586 2782 2964 3141 3284 3431 3551>;
-		battery,temp_table_data = <900 850 800 750 700 650 600 550 500 450 400 350 300 250 200
-					  150 100 50 0 (-50) (-100) (-150) (-200)>;
-		battery,chg_float_voltage = <4300>;
-		battery,self_discharging_temp_block = <600>;
-		battery,self_discharging_volt_block = <4250>;
-		battery,self_discharging_temp_recov = <550>;
-		battery,self_discharging_temp_pollingtime = <400>;
-		battery,siop_input_limit_current = <1200>;
-		battery,siop_charging_limit_current = <1000>;
-		battery,swelling_high_temp_block = <410>;
-		battery,swelling_high_temp_recov = <390>;
-	};
 };
 
 &mmc1 {
@@ -99,5 +81,28 @@
 		k2hh,negate_y = <0>;
 		k2hh,negate_z = <1>;
 		k2hh,poll_interval = <100>;
+	};
+};
+
+&i2c0 {
+	status = "okay";
+
+	fuelgauge@71 {
+		battery,capacity_max = <990>;
+		battery,capacity_max_margin = <300>;
+		battery,polling_time = <10 30 30 30 3600>;
+		battery,temp_table_adc = <430 500 581 676 746 838 940 1043 1177 1310 1476 1648 1816 2002 2196
+					 2392 2586 2782 2964 3141 3284 3431 3551>;
+		battery,temp_table_data = <900 850 800 750 700 650 600 550 500 450 400 350 300 250 200
+					  150 100 50 0 (-50) (-100) (-150) (-200)>;
+		battery,chg_float_voltage = <4300>;
+		battery,self_discharging_temp_block = <600>;
+		battery,self_discharging_volt_block = <4250>;
+		battery,self_discharging_temp_recov = <550>;
+		battery,self_discharging_temp_pollingtime = <400>;
+		battery,siop_input_limit_current = <1200>;
+		battery,siop_charging_limit_current = <1000>;
+		battery,swelling_high_temp_block = <410>;
+		battery,swelling_high_temp_recov = <390>;
 	};
 };

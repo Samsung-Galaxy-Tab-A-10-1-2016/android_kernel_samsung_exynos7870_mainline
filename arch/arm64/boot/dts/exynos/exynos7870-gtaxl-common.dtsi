@@ -353,10 +353,6 @@
 		};
 	};
 
-	fuelgauge@71 {
-		compatible = "sm,sm5703";
-		reg = <0x71>;
-	};
 };
 
 &i2c5 {
@@ -534,5 +530,14 @@
 		sx9306_wifi-i2c,normal-thd = <8>;
 		sx9306_wifi-i2c,ch-main = <2>;
 		sx9306_wifi-i2c,ch-sub1 = <0xff>;
+	};
+};
+
+&i2c0 {
+	status = "okay";
+
+	fuelgauge@71 {
+		compatible = "sm,sm5703";
+		reg = <0x71>;
 	};
 };
