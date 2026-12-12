@@ -1675,7 +1675,7 @@ static int run_init_process(const char *init_filename)
 	pr_debug("  with environment:\n");
 	for (p = envp_init; *p; p++)
 		pr_debug("    %s\n", *p);
-	gtaxl_trace_stage("exec returned");
+	gtaxl_trace_stage("before-kernel-execve");
 	return kernel_execve(init_filename, argv_init, envp_init);
 }
 
