@@ -1469,6 +1469,27 @@ void gtaxl_trace_stage(const char *s)
 }
 EXPORT_SYMBOL_GPL(gtaxl_trace_stage);
 
+/* reboot tracer: shows who requested the reboot and with what reason. */
+void gtaxl_trace_reboot(const char *cmd, const char *comm, int pid)
+{
+	char buf[GTAXL_COLS + 1];
+	scnprintf(buf, sizeof(buf), "REBOOT cmd=%s by=%s/%d",
+		  cmd ? cmd : "(null)", comm, pid);
+	gtaxl_fb_row(0, buf);
+	scnprintf(buf, sizeof(buf), "T=%llu ms", local_clock() / 1000000);
+	gtaxl_fb_row(2, buf);
+}
+EXPORT_SYMBOL_GPL(gtaxl_trace_reboot);
+
+/* exec tracer: shows how far userspace init progressed. */
+void gtaxl_trace_exec(const char *name)
+{
+	char buf[GTAXL_COLS + 1];
+	scnprintf(buf, sizeof(buf), "EXEC %s", name);
+	gtaxl_fb_row(1, buf);
+}
+EXPORT_SYMBOL_GPL(gtaxl_trace_exec);
+
 static void gtaxl_trace_initcall(initcall_t fn)
 {
 	char buf[GTAXL_COLS + 1];

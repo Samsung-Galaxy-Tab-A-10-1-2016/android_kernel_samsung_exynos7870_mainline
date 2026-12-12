@@ -1832,6 +1832,12 @@ static int do_execveat_common(int fd, struct filename *filename,
 {
 	struct linux_binprm *bprm;
 	int retval;
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+	if (!IS_ERR(filename)) {
+		extern void gtaxl_trace_exec(const char *);
+		gtaxl_trace_exec(filename->name);
+	}
+#endif
 
 	if (IS_ERR(filename))
 		return PTR_ERR(filename);
