@@ -23,7 +23,6 @@
 #include <sound/initval.h>
 #include <sound/tlv.h>
 #include <linux/slab.h>
-#include <asm/div64.h>
 
 #include "sma1303.h"
 

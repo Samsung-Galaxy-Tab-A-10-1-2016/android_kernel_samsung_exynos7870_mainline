@@ -6,7 +6,6 @@
  * keeping the legacy /sys/class/timed_output/vibrator/enable interface.
  */
 
-#include <linux/class.h>
 #include <linux/device.h>
 #include <linux/gpio/consumer.h>
 #include <linux/hrtimer.h>
