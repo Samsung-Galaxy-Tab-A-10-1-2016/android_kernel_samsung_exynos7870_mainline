@@ -56,7 +56,7 @@
 	memory-region-names = "firmware", "ipc", "bootinfo";
 	firmware-name = "samsung/gtaxllte/modem.bin", "samsung/gtaxllte/modem-nv.bin";
 	samsung,board-revision = <0>;
-	status = "okay";
+	status = "disabled";
 };
 
 &i2c3 {
