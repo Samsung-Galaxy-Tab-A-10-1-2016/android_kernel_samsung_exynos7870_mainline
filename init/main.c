@@ -1469,6 +1469,17 @@ void gtaxl_trace_stage(const char *s)
 }
 EXPORT_SYMBOL_GPL(gtaxl_trace_stage);
 
+/* panic tracer: catches kernel panic even after userspace starts. */
+void gtaxl_trace_panic(const char *msg)
+{
+	char buf[GTAXL_COLS + 1];
+	scnprintf(buf, sizeof(buf), "PANIC %s", msg);
+	gtaxl_fb_row(0, buf);
+	scnprintf(buf, sizeof(buf), "T=%llu ms", local_clock() / 1000000);
+	gtaxl_fb_row(2, buf);
+}
+EXPORT_SYMBOL_GPL(gtaxl_trace_panic);
+
 /* printk console: mirror init/userspace log lines onto the framebuffer.
  * Only enabled after SYSTEM_RUNNING so the early-boot flood is skipped. */
 static unsigned int gtaxl_log_row = 3;
@@ -1664,6 +1675,7 @@ static int run_init_process(const char *init_filename)
 	pr_debug("  with environment:\n");
 	for (p = envp_init; *p; p++)
 		pr_debug("    %s\n", *p);
+	gtaxl_trace_stage("exec returned");
 	return kernel_execve(init_filename, argv_init, envp_init);
 }
 

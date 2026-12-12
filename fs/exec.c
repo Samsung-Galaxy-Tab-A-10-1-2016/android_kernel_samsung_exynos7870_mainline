@@ -1921,6 +1921,12 @@ int kernel_execve(const char *kernel_filename,
 {
 	struct filename *filename;
 	struct linux_binprm *bprm;
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+	{
+		extern void gtaxl_trace_exec(const char *);
+		gtaxl_trace_exec(kernel_filename);
+	}
+#endif
 	int fd = AT_FDCWD;
 	int retval;
 

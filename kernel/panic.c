@@ -479,6 +479,12 @@ void vpanic(const char *fmt, va_list args)
 
 	if (len && buf[len - 1] == '\n')
 		buf[len - 1] = '\0';
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+	{
+		extern void gtaxl_trace_panic(const char *);
+		gtaxl_trace_panic(buf);
+	}
+#endif
 
 	pr_emerg("Kernel panic - not syncing: %s\n", buf);
 	/*
