@@ -397,6 +397,8 @@
 };
 
 &mmc0 {
+	/* Stock S-Boot/DT value: dw_mci_probe needs bus_hz. */
+	clock-frequency = <800000000>;
 	pinctrl-0 = <&sd0_clk &sd0_cmd &sd0_rdqs &sd0_bus1 &sd0_bus4 &sd0_bus8>;
 	pinctrl-names = "default";
 
