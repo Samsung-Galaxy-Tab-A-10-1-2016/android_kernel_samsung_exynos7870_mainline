@@ -1471,7 +1471,7 @@ void gtaxl_trace_stage(const char *s)
 EXPORT_SYMBOL_GPL(gtaxl_trace_stage);
 
 /* device-existence tracer: writes one line per checked path on rows 5+. */
-static unsigned int gtaxl_dev_row = 100;
+static unsigned int gtaxl_dev_row = 56;
 static void gtaxl_trace_dev(const char *label, bool ok)
 {
 	char buf[GTAXL_COLS + 1];
@@ -1507,8 +1507,8 @@ void gtaxl_trace_kmsg(const char *msg)
 
 	if (!gtaxl_fb || system_state < SYSTEM_RUNNING)
 		return;
-	if (gtaxl_log_row >= 108) {
-		for (r = 3; r < 108; r++)
+	if (gtaxl_log_row >= 55) {
+		for (r = 3; r < 55; r++)
 			gtaxl_fb_row(r, "");
 		gtaxl_log_row = 3;
 	}
