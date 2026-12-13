@@ -3370,6 +3370,12 @@ int dw_mci_probe(struct dw_mci *host)
 
 	if (!host->pdata) {
 		host->pdata = dw_mci_parse_dt(host);
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+		if (IS_ERR(host->pdata)) {
+			extern void gtaxl_trace_err(const char *, int);
+			gtaxl_trace_err("MMC pdata", PTR_ERR(host->pdata));
+		}
+#endif
 		if (IS_ERR(host->pdata))
 			return dev_err_probe(host->dev, PTR_ERR(host->pdata),
 					     "platform data not available\n");

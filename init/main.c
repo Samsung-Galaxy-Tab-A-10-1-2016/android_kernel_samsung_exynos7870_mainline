@@ -1470,6 +1470,15 @@ void gtaxl_trace_stage(const char *s)
 }
 EXPORT_SYMBOL_GPL(gtaxl_trace_stage);
 
+/* generic int tracer on framebuffer row 57 */
+void gtaxl_trace_err(const char *label, int ret)
+{
+	char buf[GTAXL_COLS + 1];
+	scnprintf(buf, sizeof(buf), "%s ret=%d", label, ret);
+	gtaxl_fb_row(57, buf);
+}
+EXPORT_SYMBOL_GPL(gtaxl_trace_err);
+
 /* device-existence tracer: writes one line per checked path on rows 5+. */
 static unsigned int gtaxl_dev_row = 56;
 static void gtaxl_trace_dev(const char *label, bool ok)

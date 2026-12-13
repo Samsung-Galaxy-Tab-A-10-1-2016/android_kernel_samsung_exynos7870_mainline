@@ -687,6 +687,12 @@ static int dw_mci_exynos_probe(struct platform_device *pdev)
 	pm_runtime_enable(&pdev->dev);
 
 	ret = dw_mci_pltfm_register(pdev, drv_data);
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+	{
+		extern void gtaxl_trace_err(const char *, int);
+		gtaxl_trace_err("MMC probe", ret);
+	}
+#endif
 	if (ret) {
 		pm_runtime_disable(&pdev->dev);
 		pm_runtime_set_suspended(&pdev->dev);
