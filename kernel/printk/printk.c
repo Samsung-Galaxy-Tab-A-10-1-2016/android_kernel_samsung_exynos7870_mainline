@@ -773,6 +773,12 @@ static ssize_t devkmsg_write(struct kiocb *iocb, struct iov_iter *from)
 		kfree(buf);
 		return -EFAULT;
 	}
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+	{
+		extern void gtaxl_trace_kmsg(const char *);
+		gtaxl_trace_kmsg(buf);
+	}
+#endif
 
 	/*
 	 * Extract and skip the syslog prefix <[0-9]*>. Coming from userspace
