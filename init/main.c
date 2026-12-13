@@ -1471,7 +1471,7 @@ void gtaxl_trace_stage(const char *s)
 EXPORT_SYMBOL_GPL(gtaxl_trace_stage);
 
 /* device-existence tracer: writes one line per checked path on rows 5+. */
-static unsigned int gtaxl_dev_row = 5;
+static unsigned int gtaxl_dev_row = 100;
 static void gtaxl_trace_dev(const char *label, bool ok)
 {
 	char buf[GTAXL_COLS + 1];
