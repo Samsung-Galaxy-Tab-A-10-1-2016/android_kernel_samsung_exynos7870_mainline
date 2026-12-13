@@ -77,6 +77,7 @@
 #include <linux/device/driver.h>
 #include <linux/kthread.h>
 #include <linux/sched.h>
+#include <linux/namei.h>
 #include <linux/sched/init.h>
 #include <linux/signal.h>
 #include <linux/idr.h>
@@ -1469,6 +1470,23 @@ void gtaxl_trace_stage(const char *s)
 }
 EXPORT_SYMBOL_GPL(gtaxl_trace_stage);
 
+/* device-existence tracer: writes one line per checked path on rows 5+. */
+static unsigned int gtaxl_dev_row = 5;
+static void gtaxl_trace_dev(const char *label, bool ok)
+{
+	char buf[GTAXL_COLS + 1];
+	scnprintf(buf, sizeof(buf), "%s %s", ok ? "OK  " : "MISS", label);
+	gtaxl_fb_row(gtaxl_dev_row++, buf);
+}
+static void gtaxl_check_path(const char *path, const char *label)
+{
+	struct path p;
+	bool ok = !kern_path(path, LOOKUP_FOLLOW, &p);
+	if (ok)
+		path_put(&p);
+	gtaxl_trace_dev(label, ok);
+}
+
 /* panic tracer: catches kernel panic even after userspace starts. */
 void gtaxl_trace_panic(const char *msg)
 {
@@ -1780,6 +1798,11 @@ static int __ref kernel_init(void *unused)
 
 	do_sysctl_args();
 
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+	gtaxl_check_path("/dev/block/mmcblk0", "mmcblk0");
+	gtaxl_check_path("/dev/block/mmcblk0p19", "mmcblk0p19(SYSTEM)");
+	gtaxl_check_path("/dev/block/platform/13540000.dwmmc0/by-name/SYSTEM", "byname/SYSTEM");
+#endif
 	gtaxl_trace_stage("before-run-init");
 	if (ramdisk_execute_command) {
 		gtaxl_trace_stage("run-ramdisk-init");
