@@ -1480,7 +1480,7 @@ void gtaxl_trace_err(const char *label, int ret)
 EXPORT_SYMBOL_GPL(gtaxl_trace_err);
 
 /* device-existence tracer: writes one line per checked path on rows 5+. */
-static unsigned int gtaxl_dev_row = 56;
+static unsigned int gtaxl_dev_row = 50;
 static void gtaxl_trace_dev(const char *label, bool ok)
 {
 	char buf[GTAXL_COLS + 1];
@@ -1832,11 +1832,15 @@ static int __ref kernel_init(void *unused)
 	do_sysctl_args();
 
 #ifdef CONFIG_GTAXL_BOOT_TRACE
-	gtaxl_check_path("/dev/block/mmcblk0", "mmcblk0");
+	gtaxl_check_path("/dev/block/mmcblk0", "dev/mmcblk0");
+	gtaxl_check_path("/sys/block/mmcblk0", "sys/mmcblk0");
+	gtaxl_check_path("/sys/class/block/mmcblk0p19", "sys/p19");
 	gtaxl_check_path("/dev/block/mmcblk0p19", "mmcblk0p19(SYSTEM)");
 	gtaxl_check_path("/dev/block/platform/13540000.dwmmc0/by-name/SYSTEM", "byname/SYSTEM");
 #endif
 	gtaxl_scan_parts();
+	gtaxl_check_path("/sys/block/mmcblk0", "sys/mmcblk0");
+	gtaxl_check_path("/sys/class/block/mmcblk0p19", "sys/p19");
 	gtaxl_trace_stage("before-run-init");
 	if (ramdisk_execute_command) {
 		gtaxl_trace_stage("run-ramdisk-init");
