@@ -291,6 +291,10 @@ void kernel_restart(char *cmd)
 {
 #ifdef CONFIG_GTAXL_BOOT_TRACE
 	extern void gtaxl_trace_reboot(const char *, const char *, int);
+	{
+		extern void gtaxl_scan_parts(void);
+		gtaxl_scan_parts();
+	}
 	gtaxl_trace_reboot(cmd, current->comm, task_pid_nr(current));
 #endif
 	kernel_restart_prepare(cmd);

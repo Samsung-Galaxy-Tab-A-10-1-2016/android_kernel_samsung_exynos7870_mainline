@@ -1496,6 +1496,30 @@ static void gtaxl_check_path(const char *path, const char *label)
 	gtaxl_trace_dev(label, ok);
 }
 
+/* scan which mmcblk0pN devices exist, show a 30-char map on row 58 */
+void gtaxl_scan_parts(void)
+{
+	char buf[GTAXL_COLS + 1];
+	char map[31];
+	struct path pth;
+	int i;
+
+	for (i = 1; i <= 30; i++) {
+		char name[64];
+		scnprintf(name, sizeof(name), "/dev/block/mmcblk0p%d", i);
+		if (!kern_path(name, LOOKUP_FOLLOW, &pth)) {
+			map[i - 1] = '0' + (i % 10);
+			path_put(&pth);
+		} else {
+			map[i - 1] = '.';
+		}
+	}
+	map[30] = '\0';
+	scnprintf(buf, sizeof(buf), "PARTS %s", map);
+	gtaxl_fb_row(58, buf);
+}
+EXPORT_SYMBOL_GPL(gtaxl_scan_parts);
+
 /* panic tracer: catches kernel panic even after userspace starts. */
 void gtaxl_trace_panic(const char *msg)
 {
@@ -1812,6 +1836,7 @@ static int __ref kernel_init(void *unused)
 	gtaxl_check_path("/dev/block/mmcblk0p19", "mmcblk0p19(SYSTEM)");
 	gtaxl_check_path("/dev/block/platform/13540000.dwmmc0/by-name/SYSTEM", "byname/SYSTEM");
 #endif
+	gtaxl_scan_parts();
 	gtaxl_trace_stage("before-run-init");
 	if (ramdisk_execute_command) {
 		gtaxl_trace_stage("run-ramdisk-init");
