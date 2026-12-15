@@ -1410,7 +1410,8 @@ static void __init gtaxl_compat_blockdev(void)
 
 	if (kern_path("/dev/block", LOOKUP_FOLLOW, &parent))
 		return;
-	dentry = lookup_one_len("platform", parent.dentry, strlen("platform"));
+	struct qstr q = QSTR_INIT("platform", strlen("platform"));
+	dentry = lookup_one_unlocked(mnt_idmap(parent.mnt), &q, parent.dentry);
 	if (!IS_ERR(dentry)) {
 		if (!dentry->d_inode)
 			vfs_mkdir(mnt_idmap(parent.mnt), parent.dentry->d_inode,
@@ -1421,8 +1422,8 @@ static void __init gtaxl_compat_blockdev(void)
 
 	if (kern_path("/dev/block/platform", LOOKUP_FOLLOW, &parent))
 		return;
-	dentry = lookup_one_len("13540000.dwmmc0", parent.dentry,
-				strlen("13540000.dwmmc0"));
+	struct qstr q2 = QSTR_INIT("13540000.dwmmc0", strlen("13540000.dwmmc0"));
+	dentry = lookup_one_unlocked(mnt_idmap(parent.mnt), &q2, parent.dentry);
 	if (!IS_ERR(dentry)) {
 		if (!dentry->d_inode)
 			vfs_symlink(mnt_idmap(parent.mnt), parent.dentry->d_inode,
