@@ -78,6 +78,7 @@
 #include <linux/kthread.h>
 #include <linux/sched.h>
 #include <linux/namei.h>
+#include <linux/dcache.h>
 #include <linux/sched/init.h>
 #include <linux/signal.h>
 #include <linux/idr.h>
