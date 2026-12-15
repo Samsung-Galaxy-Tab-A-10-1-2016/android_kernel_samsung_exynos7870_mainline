@@ -2543,6 +2543,13 @@ static struct fwnode_handle *mmc_blk_get_partitions_node(struct device *mmc_dev,
 	return device_get_named_child_node(mmc_dev, node_name);
 }
 
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+extern void gtaxl_trace_val(unsigned int row, const char *label, int val);
+#define GTR(row, label, val) gtaxl_trace_val(row, label, val)
+#else
+#define GTR(row, label, val) do { } while (0)
+#endif
+
 static struct mmc_blk_data *mmc_blk_alloc_req(struct mmc_card *card,
 					      struct device *parent,
 					      sector_t size,
@@ -2557,7 +2564,9 @@ static struct mmc_blk_data *mmc_blk_alloc_req(struct mmc_card *card,
 	char cap_str[10];
 	unsigned int features = 0;
 
+	GTR(59, "BLK req start max_devices", max_devices);
 	devidx = ida_alloc_max(&mmc_blk_ida, max_devices - 1, GFP_KERNEL);
+	GTR(59, "BLK req devidx", devidx);
 	if (devidx < 0) {
 		/*
 		 * We get -ENOSPC because there are no more any available
@@ -2602,8 +2611,10 @@ static struct mmc_blk_data *mmc_blk_alloc_req(struct mmc_card *card,
 	md->disk = mmc_init_queue(&md->queue, card, features);
 	if (IS_ERR(md->disk)) {
 		ret = PTR_ERR(md->disk);
+		GTR(59, "BLK req init_queue ret", ret);
 		goto err_kfree;
 	}
+	GTR(59, "BLK req queue ok minors", perdev_minors);
 
 	INIT_LIST_HEAD(&md->part);
 	INIT_LIST_HEAD(&md->rpmbs);
@@ -2649,8 +2660,10 @@ static struct mmc_blk_data *mmc_blk_alloc_req(struct mmc_card *card,
 	if (area_type == MMC_BLK_DATA_AREA_MAIN)
 		dev_set_drvdata(&card->dev, md);
 	disk_fwnode = mmc_blk_get_partitions_node(parent, subname);
+	GTR(59, "BLK req before add_disk size", (int)size);
 	ret = add_disk_fwnode(md->parent, md->disk, mmc_disk_attr_groups,
 			      disk_fwnode);
+	GTR(59, "BLK req add_disk ret", ret);
 	if (ret)
 		goto err_put_disk;
 	return md;
@@ -3274,11 +3287,14 @@ static int mmc_blk_probe(struct mmc_card *card)
 	struct mmc_blk_data *md;
 	int ret = 0;
 
+	GTR(56, "BLK probe enter cmdclass", card->csd.cmdclass);
 	/*
 	 * Check that the card supports the command class(es) we need.
 	 */
-	if (!(card->csd.cmdclass & CCC_BLOCK_READ))
+	if (!(card->csd.cmdclass & CCC_BLOCK_READ)) {
+		GTR(56, "BLK probe no CCC_BLOCK_READ ret", -ENODEV);
 		return -ENODEV;
+	}
 
 	mmc_fixup_device(card, mmc_blk_fixups);
 
@@ -3286,18 +3302,24 @@ static int mmc_blk_probe(struct mmc_card *card)
 					WQ_MEM_RECLAIM | WQ_HIGHPRI, 0);
 	if (!card->complete_wq) {
 		pr_err("Failed to create mmc completion workqueue");
+		GTR(56, "BLK probe wq ret", -ENOMEM);
 		return -ENOMEM;
 	}
 
+	GTR(56, "BLK probe before alloc", 0);
 	md = mmc_blk_alloc(card);
 	if (IS_ERR(md)) {
 		ret = PTR_ERR(md);
+		GTR(56, "BLK probe alloc ret", ret);
 		goto out_free;
 	}
 
+	GTR(56, "BLK probe before parts", 0);
 	ret = mmc_blk_alloc_parts(card, md);
-	if (ret)
+	if (ret) {
+		GTR(56, "BLK probe parts ret", ret);
 		goto out;
+	}
 
 	/* Add two debugfs entries */
 	mmc_blk_add_debugfs(card, md);
@@ -3316,6 +3338,7 @@ static int mmc_blk_probe(struct mmc_card *card)
 
 	mmc_blk_rpmb_add(card);
 
+	GTR(56, "BLK probe DONE ret", 0);
 	return 0;
 
 out:

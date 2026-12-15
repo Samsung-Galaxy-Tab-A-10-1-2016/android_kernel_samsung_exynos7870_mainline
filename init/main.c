@@ -1479,6 +1479,17 @@ void gtaxl_trace_err(const char *label, int ret)
 }
 EXPORT_SYMBOL_GPL(gtaxl_trace_err);
 
+/* stage tracer: label + value on an arbitrary framebuffer row */
+void gtaxl_trace_val(unsigned int row, const char *label, int val);
+void gtaxl_trace_val(unsigned int row, const char *label, int val)
+{
+	char buf[GTAXL_COLS + 1];
+
+	scnprintf(buf, sizeof(buf), "%s %d", label, val);
+	gtaxl_fb_row(row, buf);
+}
+EXPORT_SYMBOL_GPL(gtaxl_trace_val);
+
 /* device-existence tracer: writes one line per checked path on rows 5+. */
 static unsigned int gtaxl_dev_row = 50;
 static void gtaxl_trace_dev(const char *label, bool ok)
