@@ -2664,6 +2664,17 @@ static struct mmc_blk_data *mmc_blk_alloc_req(struct mmc_card *card,
 	ret = add_disk_fwnode(md->parent, md->disk, mmc_disk_attr_groups,
 			      disk_fwnode);
 	GTR(59, "BLK req add_disk ret", ret);
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+	if (!ret && !subname) {
+		unsigned long pidx;
+		struct block_device *pbd;
+		int pn = 0;
+
+		xa_for_each(&md->disk->part_tbl, pidx, pbd)
+			pn++;
+		GTR(55, "BLK registered bdev count (incl p0)", pn);
+	}
+#endif
 	if (ret)
 		goto err_put_disk;
 	return md;

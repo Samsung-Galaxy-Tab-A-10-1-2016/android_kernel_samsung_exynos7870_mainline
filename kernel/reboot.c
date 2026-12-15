@@ -293,7 +293,9 @@ void kernel_restart(char *cmd)
 	extern void gtaxl_trace_reboot(const char *, const char *, int);
 	{
 		extern void gtaxl_scan_parts(void);
+		extern void gtaxl_trace_blk(void);
 		gtaxl_scan_parts();
+		gtaxl_trace_blk();
 	}
 	gtaxl_trace_reboot(cmd, current->comm, task_pid_nr(current));
 #endif

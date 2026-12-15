@@ -1485,7 +1485,8 @@ void gtaxl_trace_val(unsigned int row, const char *label, int val)
 {
 	char buf[GTAXL_COLS + 1];
 
-	scnprintf(buf, sizeof(buf), "%s %d", label, val);
+	scnprintf(buf, sizeof(buf), "%s %d T=%llu", label, val,
+		  local_clock() / 1000000);
 	gtaxl_fb_row(row, buf);
 }
 EXPORT_SYMBOL_GPL(gtaxl_trace_val);
@@ -1530,6 +1531,31 @@ void gtaxl_scan_parts(void)
 	gtaxl_fb_row(58, buf);
 }
 EXPORT_SYMBOL_GPL(gtaxl_scan_parts);
+
+/* ask the driver core directly (no VFS): is mmcblk0 / p1 / p19 registered? */
+static unsigned int gtaxl_blk_devt(const char *name)
+{
+	struct device *d = class_find_device_by_name(&block_class, name);
+	unsigned int devt = 0;
+
+	if (d) {
+		devt = d->devt;
+		put_device(d);
+	}
+	return devt;
+}
+
+void gtaxl_trace_blk(void)
+{
+	char buf[GTAXL_COLS + 1];
+
+	scnprintf(buf, sizeof(buf), "BLKLOOKUP d=%x p1=%x p19=%x p23=%x T=%llu",
+		  gtaxl_blk_devt("mmcblk0"), gtaxl_blk_devt("mmcblk0p1"),
+		  gtaxl_blk_devt("mmcblk0p19"), gtaxl_blk_devt("mmcblk0p23"),
+		  local_clock() / 1000000);
+	gtaxl_fb_row(54, buf);
+}
+EXPORT_SYMBOL_GPL(gtaxl_trace_blk);
 
 /* panic tracer: catches kernel panic even after userspace starts. */
 void gtaxl_trace_panic(const char *msg)
@@ -1843,15 +1869,8 @@ static int __ref kernel_init(void *unused)
 	do_sysctl_args();
 
 #ifdef CONFIG_GTAXL_BOOT_TRACE
-	gtaxl_check_path("/dev/block/mmcblk0", "dev/mmcblk0");
-	gtaxl_check_path("/sys/block/mmcblk0", "sys/mmcblk0");
-	gtaxl_check_path("/sys/class/block/mmcblk0p19", "sys/p19");
-	gtaxl_check_path("/dev/block/mmcblk0p19", "mmcblk0p19(SYSTEM)");
-	gtaxl_check_path("/dev/block/platform/13540000.dwmmc0/by-name/SYSTEM", "byname/SYSTEM");
 #endif
 	gtaxl_scan_parts();
-	gtaxl_check_path("/sys/block/mmcblk0", "sys/mmcblk0");
-	gtaxl_check_path("/sys/class/block/mmcblk0p19", "sys/p19");
 	gtaxl_trace_stage("before-run-init");
 	if (ramdisk_execute_command) {
 		gtaxl_trace_stage("run-ramdisk-init");
