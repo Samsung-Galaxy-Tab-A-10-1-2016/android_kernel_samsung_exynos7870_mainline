@@ -2241,6 +2241,16 @@ config ARCH_HAS_SYSCALL_WRAPPER
 
 source "init/Kconfig.gki"
 
+config GTAXL_COMPAT_BLOCKDEV
+	bool "gtaxl: create legacy eMMC by-name path"
+	depends on ARM64
+	default y
+	help
+	  Create /dev/block/platform/13540000.dwmmc0 as a symlink to the
+	  6.18 path /dev/block/platform/soc@0/13540000.dwmmc0. LOS20's
+	  /vendor fstab still uses the 3.18 path without soc@0, so without
+	  this link /data and other late-mounted partitions are skipped.
+
 config GTAXL_BOOT_TRACE
 	bool "Show the running initcall/probe on the bootloader framebuffer"
 	depends on ARM64 && KALLSYMS

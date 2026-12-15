@@ -1399,6 +1399,40 @@ static inline void do_trace_initcall_level(const char *level)
 #endif /* !TRACEPOINTS_ENABLED */
 
 
+#ifdef CONFIG_GTAXL_COMPAT_BLOCKDEV
+/* Create the legacy 3.18 eMMC by-name path so the LOS20 /vendor fstab
+ * (which has no soc@0 in the path) still resolves on 6.18. Called just
+ * before exec of /init, when devtmpfs is already mounted. */
+static void __init gtaxl_compat_blockdev(void)
+{
+	struct path parent;
+	struct dentry *dentry;
+
+	if (kern_path("/dev/block", LOOKUP_FOLLOW, &parent))
+		return;
+	dentry = lookup_one_len("platform", parent.dentry, strlen("platform"));
+	if (!IS_ERR(dentry)) {
+		if (!dentry->d_inode)
+			vfs_mkdir(mnt_idmap(parent.mnt), parent.dentry->d_inode,
+				  dentry, 0755);
+		dput(dentry);
+	}
+	path_put(&parent);
+
+	if (kern_path("/dev/block/platform", LOOKUP_FOLLOW, &parent))
+		return;
+	dentry = lookup_one_len("13540000.dwmmc0", parent.dentry,
+				strlen("13540000.dwmmc0"));
+	if (!IS_ERR(dentry)) {
+		if (!dentry->d_inode)
+			vfs_symlink(mnt_idmap(parent.mnt), parent.dentry->d_inode,
+				    dentry, "soc@0/13540000.dwmmc0");
+		dput(dentry);
+	}
+	path_put(&parent);
+}
+#endif
+
 #ifdef CONFIG_GTAXL_BOOT_TRACE
 /*
  * TEMPORARY boot diagnostic for the SM-T585 (no UART available): print the
@@ -1871,6 +1905,9 @@ static int __ref kernel_init(void *unused)
 #ifdef CONFIG_GTAXL_BOOT_TRACE
 #endif
 	gtaxl_scan_parts();
+#ifdef CONFIG_GTAXL_COMPAT_BLOCKDEV
+	gtaxl_compat_blockdev();
+#endif
 	gtaxl_trace_stage("before-run-init");
 	if (ramdisk_execute_command) {
 		gtaxl_trace_stage("run-ramdisk-init");
