@@ -1,0 +1,7 @@
+# Userspace alternative to CONFIG_GTAXL_COMPAT_BLOCKDEV (needs no kernel rebuild).
+# Install as /system/etc/init/gtaxl-mainline-compat.rc, root:root 0644,
+# SELinux context u:object_r:system_file:s0.
+# 6.18 puts the eMMC under soc@0, the LOS20 /vendor fstab still uses the 3.18 path.
+on early-init
+    mkdir /dev/block/platform 0755 root root
+    symlink soc@0/13540000.dwmmc0 /dev/block/platform/13540000.dwmmc0

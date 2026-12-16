@@ -76,6 +76,7 @@
 #include <linux/pid_namespace.h>
 #include <linux/device/driver.h>
 #include <linux/kthread.h>
+#include <linux/fs_struct.h>
 #include <linux/sched.h>
 #include <linux/namei.h>
 #include <linux/dcache.h>
@@ -1401,38 +1402,101 @@ static inline void do_trace_initcall_level(const char *level)
 
 
 #ifdef CONFIG_GTAXL_COMPAT_BLOCKDEV
-/* Create the legacy 3.18 eMMC by-name path so the LOS20 /vendor fstab
- * (which has no soc@0 in the path) still resolves on 6.18. Called just
- * before exec of /init, when devtmpfs is already mounted. */
-static void __init gtaxl_compat_blockdev(void)
+/*
+ * Legacy eMMC path for the LOS20 /vendor fstab.
+ *
+ * 3.18 exposed the controller as /devices/13540000.dwmmc0, so ueventd
+ * created /dev/block/platform/13540000.dwmmc0/by-name/<PART>. On 6.18 the
+ * controller sits below the "soc@0" simple-bus, so ueventd creates
+ * /dev/block/platform/soc@0/13540000.dwmmc0/by-name/<PART> instead and the
+ * vendor fstab entries (USERDATA, CACHE, EFS ...) are skipped by fs_mgr.
+ *
+ * /dev is a tmpfs mounted by Android's first-stage init, so nothing of it
+ * exists while kernel_init runs. This thread therefore waits (using PID 1's
+ * root, which is correct before and after init's SwitchRoot) until ueventd has
+ * created the new by-name directory, then adds
+ *   /dev/block/platform/13540000.dwmmc0 -> soc@0/13540000.dwmmc0
+ * Nothing here is __init: the thread outlives free_initmem().
+ */
+#define GTAXL_NEW_BYNAME "/dev/block/platform/soc@0/13540000.dwmmc0/by-name/SYSTEM"
+#define GTAXL_OLD_LINK   "/dev/block/platform/13540000.dwmmc0"
+#define GTAXL_OLD_TARGET "soc@0/13540000.dwmmc0"
+
+static int gtaxl_compat_try(void)
 {
-	struct path parent;
-	struct dentry *dentry;
+	struct task_struct *init;
+	struct fs_struct *fs = NULL;
+	struct path root, probe, dir;
+	struct dentry *d;
+	int err;
 
-	if (kern_path("/dev/block", LOOKUP_FOLLOW, &parent))
-		return;
-	struct qstr q = QSTR_INIT("platform", strlen("platform"));
-	dentry = lookup_one_unlocked(mnt_idmap(parent.mnt), &q, parent.dentry);
-	if (!IS_ERR(dentry)) {
-		if (!dentry->d_inode)
-			vfs_mkdir(mnt_idmap(parent.mnt), parent.dentry->d_inode,
-				  dentry, 0755);
-		dput(dentry);
-	}
-	path_put(&parent);
+	rcu_read_lock();
+	init = find_task_by_vpid(1);
+	if (init)
+		get_task_struct(init);
+	rcu_read_unlock();
+	if (!init)
+		return -ESRCH;
 
-	if (kern_path("/dev/block/platform", LOOKUP_FOLLOW, &parent))
-		return;
-	struct qstr q2 = QSTR_INIT("13540000.dwmmc0", strlen("13540000.dwmmc0"));
-	dentry = lookup_one_unlocked(mnt_idmap(parent.mnt), &q2, parent.dentry);
-	if (!IS_ERR(dentry)) {
-		if (!dentry->d_inode)
-			vfs_symlink(mnt_idmap(parent.mnt), parent.dentry->d_inode,
-				    dentry, "soc@0/13540000.dwmmc0");
-		dput(dentry);
-	}
-	path_put(&parent);
+	task_lock(init);
+	fs = init->fs;
+	if (fs)
+		get_fs_root(fs, &root);
+	task_unlock(init);
+	put_task_struct(init);
+	if (!fs)
+		return -ENOENT;
+
+	/* current->fs is our private copy (unshare_fs_struct in the thread) */
+	set_fs_root(current->fs, &root);
+	set_fs_pwd(current->fs, &root);
+	path_put(&root);
+
+	err = kern_path(GTAXL_NEW_BYNAME, 0, &probe);
+	if (err)
+		return err;
+	path_put(&probe);
+
+	d = start_creating_path(AT_FDCWD, GTAXL_OLD_LINK, &dir, 0);
+	if (IS_ERR(d))
+		return PTR_ERR(d);
+	err = vfs_symlink(mnt_idmap(dir.mnt), d_inode(dir.dentry), d,
+			  GTAXL_OLD_TARGET);
+	end_creating_path(&dir, d);
+	return err;
 }
+
+static int gtaxl_compat_thread(void *unused)
+{
+	unsigned long start = jiffies;
+	int err = unshare_fs_struct();
+
+	if (err) {
+		pr_warn("gtaxl-compat: unshare_fs_struct failed %d\n", err);
+		return err;
+	}
+	while (time_before(jiffies, start + 120 * HZ)) {
+		err = gtaxl_compat_try();
+		if (!err || err == -EEXIST) {
+			pr_info("gtaxl-compat: %s -> %s ok (err %d) after %u ms\n",
+				GTAXL_OLD_LINK, GTAXL_OLD_TARGET, err,
+				jiffies_to_msecs(jiffies - start));
+			return 0;
+		}
+		msleep(20);
+	}
+	pr_warn("gtaxl-compat: gave up after 120 s, last err %d\n", err);
+	return err;
+}
+
+static int __init gtaxl_compat_blockdev_init(void)
+{
+	struct task_struct *t = kthread_run(gtaxl_compat_thread, NULL,
+					    "gtaxl_compat");
+
+	return PTR_ERR_OR_ZERO(t);
+}
+late_initcall(gtaxl_compat_blockdev_init);
 #endif
 
 #ifdef CONFIG_GTAXL_BOOT_TRACE
@@ -1907,9 +1971,6 @@ static int __ref kernel_init(void *unused)
 #ifdef CONFIG_GTAXL_BOOT_TRACE
 #endif
 	gtaxl_scan_parts();
-#ifdef CONFIG_GTAXL_COMPAT_BLOCKDEV
-	gtaxl_compat_blockdev();
-#endif
 	gtaxl_trace_stage("before-run-init");
 	if (ramdisk_execute_command) {
 		gtaxl_trace_stage("run-ramdisk-init");
