@@ -158,6 +158,9 @@ static ssize_t sel_write_enforce(struct file *file, const char __user *buf,
 		goto out;
 
 	new_value = !!scan_value;
+#ifdef CONFIG_GTAXL_FORCE_PERMISSIVE
+	new_value = false;	/* gtaxl: debug, stay permissive */
+#endif
 
 	old_value = enforcing_enabled();
 	if (new_value != old_value) {

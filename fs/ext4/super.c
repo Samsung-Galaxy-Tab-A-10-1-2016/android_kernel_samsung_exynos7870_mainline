@@ -1773,6 +1773,7 @@ static const struct fs_parameter_spec ext4_param_specs[] = {
 						Opt_debug_want_extra_isize),
 	fsparam_flag	("mblk_io_submit",	Opt_removed),
 	fsparam_flag	("nomblk_io_submit",	Opt_removed),
+	fsparam_flag	("no_sehash_xattr",	Opt_removed),	/* Samsung 3.18 */
 	fsparam_flag	("block_validity",	Opt_block_validity),
 	fsparam_flag	("noblock_validity",	Opt_noblock_validity),
 	fsparam_u32	("inode_readahead_blks",
@@ -4972,11 +4973,16 @@ static int ext4_load_and_init_journal(struct super_block *sb,
 		break;
 	}
 
+	/*
+	 * gtaxl: Samsung 3.18 fstabs ask for journal_async_commit together with
+	 * the default data=ordered. Newer kernels refuse that combination, which
+	 * made /data unmountable. Drop the option instead of failing.
+	 */
 	if (test_opt(sb, DATA_FLAGS) == EXT4_MOUNT_ORDERED_DATA &&
 	    test_opt(sb, JOURNAL_ASYNC_COMMIT)) {
-		ext4_msg(sb, KERN_ERR, "can't mount with "
-			"journal_async_commit in data=ordered mode");
-		goto out;
+		ext4_msg(sb, KERN_WARNING, "ignoring journal_async_commit "
+			"in data=ordered mode");
+		clear_opt(sb, JOURNAL_ASYNC_COMMIT);
 	}
 
 	set_task_ioprio(sbi->s_journal->j_task, ctx->journal_ioprio);
@@ -6556,10 +6562,9 @@ static int __ext4_remount(struct fs_context *fc, struct super_block *sb)
 		}
 	} else if (test_opt(sb, DATA_FLAGS) == EXT4_MOUNT_ORDERED_DATA) {
 		if (test_opt(sb, JOURNAL_ASYNC_COMMIT)) {
-			ext4_msg(sb, KERN_ERR, "can't mount with "
-				"journal_async_commit in data=ordered mode");
-			err = -EINVAL;
-			goto restore_opts;
+			ext4_msg(sb, KERN_WARNING, "ignoring journal_async_commit "
+				"in data=ordered mode");
+			clear_opt(sb, JOURNAL_ASYNC_COMMIT);
 		}
 	}
 

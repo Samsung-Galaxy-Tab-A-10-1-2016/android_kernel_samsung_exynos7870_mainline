@@ -2251,6 +2251,24 @@ config GTAXL_COMPAT_BLOCKDEV
 	  /vendor fstab still uses the 3.18 path without soc@0, so without
 	  this link /data and other late-mounted partitions are skipped.
 
+config GTAXL_LOG_TO_PARTITION
+	bool "gtaxl: dump printk buffer to raw partition mmcblk0p11 (OTA) - WIPES IT"
+	depends on ARM64 && GTAXL_BOOT_TRACE
+	default y
+	help
+	  Temporary diagnostic: periodically and on reboot, write the printk
+	  ring (plus a GTAXLLOG header) to the start of mmcblk0p11 so it can
+	  be read from recovery with dd. Also disables the /dev/kmsg
+	  rate limit so userspace log lines are not dropped.
+
+config GTAXL_FORCE_PERMISSIVE
+	bool "gtaxl: ignore userspace setenforce (keep SELinux permissive)"
+	depends on SECURITY_SELINUX
+	default y
+	help
+	  Temporary diagnostic: writes to /sys/fs/selinux/enforce are accepted
+	  but the kernel stays permissive, so denials are logged not enforced.
+
 config GTAXL_BOOT_TRACE
 	bool "Show the running initcall/probe on the bootloader framebuffer"
 	depends on ARM64 && KALLSYMS
