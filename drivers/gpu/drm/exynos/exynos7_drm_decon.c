@@ -884,14 +884,8 @@ static const struct component_ops decon_component_ops = {
 	.unbind = decon_unbind,
 };
 
-#ifdef CONFIG_GTAXL_BOOT_TRACE
-extern void gtaxl_trace_val(unsigned int row, const char *label, int val);
-#endif
 static int decon_probe(struct platform_device *pdev)
 {
-#ifdef CONFIG_GTAXL_BOOT_TRACE
-	gtaxl_trace_val(61, "DECON probe enter", 0);
-#endif
 	static const char * const irq_names[] = { "vsync", "lcd_sys" };
 	struct device *dev = &pdev->dev;
 	struct decon_context *ctx;
