@@ -25,6 +25,13 @@
 #include <drm/drm_vblank.h>
 #include <drm/exynos_drm.h>
 
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+#define GTR(row, lbl, v) gtaxl_trace_val(row, lbl, v)
+extern void gtaxl_trace_val(unsigned int, const char *, int);
+#else
+#define GTR(row, lbl, v) do { } while (0)
+#endif
+
 #include "exynos_drm_drv.h"
 #include "exynos_drm_fb.h"
 #include "exynos_drm_fbdev.h"
@@ -236,6 +243,7 @@ static struct component_match *exynos_drm_match_add(struct device *dev)
 
 static int exynos_drm_bind(struct device *dev)
 {
+	GTR(59, "DRM bind enter", 0);
 	struct exynos_drm_private *private;
 	struct drm_encoder *encoder;
 	struct drm_device *drm;
@@ -272,6 +280,7 @@ static int exynos_drm_bind(struct device *dev)
 
 	/* Try to bind all sub drivers. */
 	ret = component_bind_all(drm->dev, drm);
+	GTR(60, "DRM comp_bind", ret);
 	if (ret)
 		goto err_mode_config_cleanup;
 
@@ -291,6 +300,7 @@ static int exynos_drm_bind(struct device *dev)
 
 	/* register the DRM device */
 	ret = drm_dev_register(drm, 0);
+	GTR(60, "DRM dev_reg", ret);
 	if (ret < 0)
 		goto err_cleanup_poll;
 

@@ -57,8 +57,8 @@ static inline struct panel_info *to_panel_info(struct drm_panel *panel)
 static void disable_gpios(struct panel_info *pinfo)
 {
 	gpiod_set_value(pinfo->enable_gpio, 0);
-	gpiod_set_value(pinfo->pp33_gpio, 0);
-	gpiod_set_value(pinfo->pp18_gpio, 0);
+	if (pinfo->pp33_gpio) gpiod_set_value(pinfo->pp33_gpio, 0);
+	if (pinfo->pp18_gpio) gpiod_set_value(pinfo->pp18_gpio, 0);
 }
 
 static int send_mipi_cmds(struct drm_panel *panel, const struct panel_cmd *cmds)
@@ -118,10 +118,10 @@ static int boe_panel_prepare(struct drm_panel *panel)
 	struct panel_info *pinfo = to_panel_info(panel);
 	int err;
 
-	gpiod_set_value(pinfo->pp18_gpio, 1);
+	if (pinfo->pp18_gpio) gpiod_set_value(pinfo->pp18_gpio, 1);
 	/* T1: 5ms - 6ms */
 	usleep_range(5000, 6000);
-	gpiod_set_value(pinfo->pp33_gpio, 1);
+	if (pinfo->pp33_gpio) gpiod_set_value(pinfo->pp33_gpio, 1);
 
 	/* reset sequence */
 	/* T2: 14ms - 15ms */
@@ -829,17 +829,17 @@ static int panel_add(struct panel_info *pinfo)
 	struct device *dev = &pinfo->link->dev;
 	int ret;
 
-	pinfo->pp18_gpio = devm_gpiod_get(dev, "pp18", GPIOD_OUT_HIGH);
-	if (IS_ERR(pinfo->pp18_gpio)) {
+	/* On gtaxl the panel rails are regulators (LCD_1P8), not GPIOs.
+	 * Make pp18/pp33 optional so the panel can probe without them. */
+	pinfo->pp18_gpio = devm_gpiod_get_optional(dev, "pp18", GPIOD_OUT_HIGH);
+	if (IS_ERR(pinfo->pp18_gpio))
 		return dev_err_probe(dev, PTR_ERR(pinfo->pp18_gpio),
-							 "failed to get pp18 gpio\n");
-	}
+				     "failed to get pp18 gpio\n");
 
-	pinfo->pp33_gpio = devm_gpiod_get(dev, "pp33", GPIOD_OUT_HIGH);
-	if (IS_ERR(pinfo->pp33_gpio)) {
-		return	dev_err_probe(dev, PTR_ERR(pinfo->pp33_gpio),
-							 "failed to get pp33 gpio\n");
-	}
+	pinfo->pp33_gpio = devm_gpiod_get_optional(dev, "pp33", GPIOD_OUT_HIGH);
+	if (IS_ERR(pinfo->pp33_gpio))
+		return dev_err_probe(dev, PTR_ERR(pinfo->pp33_gpio),
+				     "failed to get pp33 gpio\n");
 
 	pinfo->enable_gpio = devm_gpiod_get(dev, "enable", GPIOD_OUT_HIGH);
 	if (IS_ERR(pinfo->enable_gpio)) {
