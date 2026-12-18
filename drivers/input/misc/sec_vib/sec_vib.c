@@ -100,7 +100,18 @@ static ssize_t enable_store(struct device *dev, struct device_attribute *attr,
 	return count;
 }
 
-static DEVICE_ATTR(enable, 0200, NULL, enable_store);
+/* AOSP's vibrator.default.so probes this node with open(O_RDWR); a
+ * write-only attribute makes the HAL think the device is absent (-ENODEV)
+ * and system_server then blocks forever waiting for IVibrator/default. */
+static ssize_t enable_show(struct device *dev, struct device_attribute *attr,
+                           char *buf)
+{
+	struct sec_vib *vib = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%d\n", vib->enabled ? 1 : 0);
+}
+
+static DEVICE_ATTR(enable, 0664, enable_show, enable_store);
 
 static int sec_vib_probe(struct platform_device *pdev)
 {
