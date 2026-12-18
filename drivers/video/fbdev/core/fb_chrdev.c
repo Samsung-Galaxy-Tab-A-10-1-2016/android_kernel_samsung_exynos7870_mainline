@@ -166,7 +166,25 @@ static long fb_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 
 	if (!info)
 		return -ENODEV;
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+	{
+		long r = do_fb_ioctl(info, cmd, arg);
+		static atomic_t gtaxl_fb_cnt = ATOMIC_INIT(0);
+
+		if (atomic_inc_return(&gtaxl_fb_cnt) < 600) {
+			pr_info("gtaxl-fb: %s[%d] fb%d ioctl 0x%08x (dir %u type '%c' nr %u size %u) -> %ld (xres=%u yres=%u virt=%ux%u bpp=%u)\n",
+				current->comm, current->pid, info->node, cmd,
+				_IOC_DIR(cmd), _IOC_TYPE(cmd) ? _IOC_TYPE(cmd) : '?',
+				_IOC_NR(cmd), _IOC_SIZE(cmd), r,
+				info->var.xres, info->var.yres,
+				info->var.xres_virtual, info->var.yres_virtual,
+				info->var.bits_per_pixel);
+		}
+		return r;
+	}
+#else
 	return do_fb_ioctl(info, cmd, arg);
+#endif
 }
 
 #ifdef CONFIG_COMPAT
