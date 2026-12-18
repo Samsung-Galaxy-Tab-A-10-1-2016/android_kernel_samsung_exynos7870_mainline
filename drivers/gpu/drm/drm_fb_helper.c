@@ -1220,7 +1220,17 @@ static void __fill_var(struct fb_var_screeninfo *var, struct fb_info *info,
 	var->sync = var->vmode = 0;
 	var->rotate = 0;
 	var->colorspace = 0;
-	for (i = 0; i < 4; i++)
+	/* Samsung's legacy hwcomposer.exynos7870.so stores the physical LCD
+	 * width/height in fb_var_screeninfo.reserved[0]/[1] across
+	 * FBIOPUT_VSCREENINFO, then reads them back to populate mXres/mYres.
+	 * Clearing them here makes the blob report a 0x0 display. Preserve them
+	 * (and seed from the framebuffer if unset) to emulate the stock DECON
+	 * fbdev behaviour. */
+	if (!var->reserved[0])
+		var->reserved[0] = fb->width;
+	if (!var->reserved[1])
+		var->reserved[1] = fb->height;
+	for (i = 2; i < 4; i++)
 		var->reserved[i] = 0;
 }
 
