@@ -77,10 +77,30 @@ static long do_fb_ioctl(struct fb_info *info, unsigned int cmd,
 		unlock_fb_info(info);
 
 		ret = copy_to_user(argp, &var, sizeof(var)) ? -EFAULT : 0;
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+		{
+			struct fb_var_screeninfo chk;
+			u32 *w;
+			if (copy_from_user(&chk, argp, sizeof(chk))) {
+				pr_info("gtaxl-fb: GET readback FAILED\n");
+			} else {
+				w = (u32 *)&chk;
+				pr_info("gtaxl-fb: GET user xres=%u yres=%u xvirt=%u yvirt=%u bpp=%u h=%u w=%u size=%zu words=%u,%u,%u,%u,%u,%u\n",
+					chk.xres, chk.yres, chk.xres_virtual, chk.yres_virtual,
+					chk.bits_per_pixel, chk.height, chk.width, sizeof(chk),
+					w[0], w[1], w[2], w[3], w[4], w[5]);
+			}
+		}
+#endif
 		break;
 	case FBIOPUT_VSCREENINFO:
 		if (copy_from_user(&var, argp, sizeof(var)))
 			return -EFAULT;
+#ifdef CONFIG_GTAXL_BOOT_TRACE
+		pr_info("gtaxl-fb: PUT in xres=%u yres=%u virt=%ux%u bpp=%u\n",
+			var.xres, var.yres, var.xres_virtual, var.yres_virtual,
+			var.bits_per_pixel);
+#endif
 		/* only for kernel-internal use */
 		var.activate &= ~FB_ACTIVATE_KD_TEXT;
 		console_lock();
