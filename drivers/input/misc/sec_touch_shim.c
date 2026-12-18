@@ -41,7 +41,7 @@ static ssize_t touchkeys_enabled_store(struct device *dev,
 	touchkeys_enabled = !!val;
 	return count;
 }
-static DEVICE_ATTR(touchkeys_enabled, 0666,
+static DEVICE_ATTR(touchkeys_enabled, 0664,
 		   touchkeys_enabled_show, touchkeys_enabled_store);
 
 static ssize_t cmd_store(struct device *dev, struct device_attribute *attr,
@@ -53,7 +53,7 @@ static ssize_t cmd_store(struct device *dev, struct device_attribute *attr,
 		snprintf(cmd_result, sizeof(cmd_result), "NG\n");
 	return count;
 }
-static DEVICE_ATTR(cmd, 0666, NULL, cmd_store);
+static DEVICE_ATTR(cmd, 0664, NULL, cmd_store);
 
 static ssize_t cmd_result_show(struct device *dev,
 			       struct device_attribute *attr, char *buf)
@@ -86,7 +86,7 @@ static ssize_t epen_gestures_store(struct device *dev,
 	epen_gestures = val;
 	return count;
 }
-static DEVICE_ATTR(epen_gestures, 0666,
+static DEVICE_ATTR(epen_gestures, 0664,
 		   epen_gestures_show, epen_gestures_store);
 
 static int __init sec_touch_shim_init(void)
