@@ -32,6 +32,8 @@
 #include "exynos_drm_fb.h"
 #include "exynos_drm_plane.h"
 #include "regs-decon7.h"
+#include <linux/ktime.h>
+#include <linux/workqueue.h>
 
 /*
  * DECON stands for Display and Enhancement controller.
@@ -115,7 +117,83 @@ struct decon_context {
 
 	const struct decon_data *data;
 	struct drm_encoder *encoder;
+
+	/*
+	 * Legacy (3.18 decon_fb) "vsync" sysfs attribute used by Samsung's
+	 * closed hwcomposer. Enabled by DT property
+	 * "samsung,legacy-vsync-sysfs" (gtaxl only).
+	 */
+	bool				legacy_vsync;
+	struct device			*legacy_dev;
+	atomic64_t			vsync_ns;
+	struct work_struct		vsync_work;
 };
+
+static ssize_t vsync_show(struct device *dev, struct device_attribute *attr,
+			  char *buf)
+{
+	struct decon_context *ctx = dev_get_drvdata(dev);
+
+	/* same format as the stock driver: nanosecond timestamp */
+	return sysfs_emit(buf, "%llu\n", (u64)atomic64_read(&ctx->vsync_ns));
+}
+static DEVICE_ATTR_RO(vsync);
+
+static void decon_vsync_work(struct work_struct *work)
+{
+	struct decon_context *ctx =
+		container_of(work, struct decon_context, vsync_work);
+
+	if (ctx->legacy_dev)
+		sysfs_notify(&ctx->legacy_dev->kobj, NULL, "vsync");
+}
+
+static void decon_legacy_dev_release(struct device *dev)
+{
+	kfree(dev);
+}
+
+static int decon_legacy_vsync_register(struct decon_context *ctx,
+				       resource_size_t base)
+{
+	struct device *d;
+	int ret;
+
+	d = kzalloc(sizeof(*d), GFP_KERNEL);
+	if (!d)
+		return -ENOMEM;
+
+	/* no parent/class/bus => /sys/devices/<base>.decon_fb/ like stock */
+	device_initialize(d);
+	d->release = decon_legacy_dev_release;
+	dev_set_name(d, "%llx.decon_fb", (unsigned long long)base);
+	dev_set_drvdata(d, ctx);
+	INIT_WORK(&ctx->vsync_work, decon_vsync_work);
+
+	ret = device_add(d);
+	if (ret) {
+		put_device(d);
+		return ret;
+	}
+	ret = device_create_file(d, &dev_attr_vsync);
+	if (ret) {
+		device_del(d);
+		put_device(d);
+		return ret;
+	}
+	ctx->legacy_dev = d;
+	return 0;
+}
+
+static void decon_legacy_vsync_unregister(struct decon_context *ctx)
+{
+	if (!ctx->legacy_dev)
+		return;
+	cancel_work_sync(&ctx->vsync_work);
+	device_remove_file(ctx->legacy_dev, &dev_attr_vsync);
+	device_unregister(ctx->legacy_dev);
+	ctx->legacy_dev = NULL;
+}
 
 static const struct of_device_id decon_driver_dt_match[] = {
 	{
@@ -339,6 +417,9 @@ static void decon_disable_vblank(struct exynos_drm_crtc *crtc)
 {
 	struct decon_context *ctx = crtc->ctx;
 	u32 val;
+
+	if (ctx->legacy_vsync)
+		return;	/* hwcomposer polls the sysfs vsync: keep IRQ armed */
 
 	if (test_and_clear_bit(0, &ctx->irq_flags)) {
 		val = readl(ctx->regs + VIDINTCON0);
@@ -743,6 +824,8 @@ static void decon_atomic_enable(struct exynos_drm_crtc *crtc)
 	decon_init(ctx);
 
 	/* if vblank was enabled status, enable it again. */
+	if (ctx->legacy_vsync)
+		set_bit(0, &ctx->irq_flags);
 	if (test_and_clear_bit(0, &ctx->irq_flags))
 		decon_enable_vblank(ctx->crtc);
 
@@ -797,6 +880,11 @@ static irqreturn_t decon_irq_handler(int irq, void *dev_id)
 	vblank_bit = ctx->i80_if ? VIDINTCON1_INT_I80 : VIDINTCON1_INT_FRAME;
 	if (!(val & vblank_bit))
 		goto out;
+
+	if (ctx->legacy_vsync && (val & vblank_bit)) {
+		atomic64_set(&ctx->vsync_ns, ktime_get_ns());
+		schedule_work(&ctx->vsync_work);
+	}
 
 	/* check the crtc is detached already from encoder */
 	if (!ctx->drm_dev)
@@ -972,6 +1060,16 @@ static int decon_probe(struct platform_device *pdev)
 
 	pm_runtime_enable(dev);
 
+	if (of_property_read_bool(dev->of_node, "samsung,legacy-vsync-sysfs")) {
+		struct resource *res = platform_get_resource(pdev,
+							IORESOURCE_MEM, 0);
+
+		if (res && !decon_legacy_vsync_register(ctx, res->start))
+			ctx->legacy_vsync = true;
+		else
+			dev_warn(dev, "legacy vsync sysfs not created\n");
+	}
+
 	ret = component_add(dev, &decon_component_ops);
 	if (ret)
 		goto err_disable_pm_runtime;
@@ -996,6 +1094,7 @@ static void decon_remove(struct platform_device *pdev)
 	iounmap(ctx->regs);
 
 	component_del(&pdev->dev, &decon_component_ops);
+	decon_legacy_vsync_unregister(ctx);
 }
 
 static int exynos7_decon_suspend(struct device *dev)

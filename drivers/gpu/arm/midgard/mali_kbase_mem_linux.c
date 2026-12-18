@@ -1786,10 +1786,10 @@ static vm_fault_t kbase_cpu_vm_fault(struct vm_fault *vmf)
 		    PFN_DOWN(as_phys_addr_t(map->alloc->pages[i])));
 #else
 		// vm_insert_pfn is renamed to vmf_inser_pfn starting with Kernel 4.20
-		int ret = vmf_insert_pfn(vma, addr << PAGE_SHIFT,
+		vm_fault_t ret = vmf_insert_pfn(vma, addr << PAGE_SHIFT,
 		    PFN_DOWN(as_phys_addr_t(map->alloc->pages[i])));
 #endif
-		if (ret < 0 && ret != -EBUSY)
+		if (ret & VM_FAULT_ERROR)
 			goto locked_bad_fault;
 
 		i++; addr++;
@@ -1910,7 +1910,14 @@ static int kbase_cpu_mmap(struct kbase_context *kctx,
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 20, 0))
 			err = vm_insert_pfn(vma, addr, PFN_DOWN(phys));
 #else
-			err = vmf_insert_pfn(vma, addr, PFN_DOWN(phys));
+			{
+				/* vmf_insert_pfn() returns vm_fault_t:
+				 * VM_FAULT_NOPAGE (non-zero) means success. */
+				vm_fault_t vmf_ret = vmf_insert_pfn(vma, addr,
+						PFN_DOWN(phys));
+
+				err = (vmf_ret & VM_FAULT_ERROR) ? -EFAULT : 0;
+			}
 #endif
 			if (WARN_ON(err))
 				break;

@@ -161,6 +161,8 @@
 
 &decon {
 	memory-region = <&cont_splash_mem>;
+	/* stock hwcomposer polls /sys/devices/14830000.decon_fb/vsync */
+	samsung,legacy-vsync-sysfs;
 	status = "okay";
 };
 
