@@ -200,34 +200,21 @@ static int assign_irqs(struct platform_device *pdev)
 	if (!kbdev)
 		return -ENODEV;
 
-	/* 3 IRQ resources */
+	/* 3 IRQs. Device-tree interrupts are not exposed as IORESOURCE_IRQ
+	 * resources, so use platform_get_irq() (which resolves DT IRQs) and
+	 * keep the JOB/MMU/GPU ordering from the DTS interrupt-names. */
 	for (i = 0; i < 3; i++) {
-		struct resource *irq_res;
+		int irq = platform_get_irq(pdev, i);
 		int irqtag;
 
-		irq_res = platform_get_resource(pdev, IORESOURCE_IRQ, i);
-		if (!irq_res) {
-			dev_err(kbdev->dev, "No IRQ resource at index %d\n", i);
-			return -ENOENT;
+		if (irq < 0) {
+			dev_err(kbdev->dev, "No IRQ at index %d (%d)\n", i, irq);
+			return irq < 0 ? irq : -ENOENT;
 		}
 
-#ifdef CONFIG_OF
-		if (!strncasecmp(irq_res->name, "JOB", 4)) {
-			irqtag = JOB_IRQ_TAG;
-		} else if (!strncasecmp(irq_res->name, "MMU", 4)) {
-			irqtag = MMU_IRQ_TAG;
-		} else if (!strncasecmp(irq_res->name, "GPU", 4)) {
-			irqtag = GPU_IRQ_TAG;
-		} else {
-			dev_err(&pdev->dev, "Invalid irq res name: '%s'\n",
-				irq_res->name);
-			return -EINVAL;
-		}
-#else
-		irqtag = i;
-#endif /* CONFIG_OF */
-		kbdev->irqs[irqtag].irq = irq_res->start;
-		kbdev->irqs[irqtag].flags = irq_res->flags & IRQF_TRIGGER_MASK;
+		irqtag = i; /* DTS order: job, mmu, gpu */
+		kbdev->irqs[irqtag].irq = irq;
+		kbdev->irqs[irqtag].flags = irq_get_trigger_type(irq) & IRQF_TRIGGER_MASK;
 	}
 
 	return 0;
