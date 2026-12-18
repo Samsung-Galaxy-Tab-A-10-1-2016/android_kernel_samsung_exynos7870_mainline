@@ -46,12 +46,29 @@ static void exynos_drm_fb_destroy(struct fb_info *info)
 	kfree(fb_helper);
 }
 
+/* Samsung's closed hwcomposer issues S3CFB private ioctls on fb0.
+ * S3CFB_SET_VSYNC_INT (_IOW('F', 206, __u32)) toggles the vsync interrupt.
+ * Our DECON driver keeps the frame IRQ armed for the legacy vsync sysfs, so
+ * accept the ioctl and report success instead of ENOTTY (which makes the
+ * blob fall back to a bogus 0x0 framebuffer path). */
+static int exynos_drm_fb_ioctl(struct fb_info *info, unsigned int cmd,
+			      unsigned long arg)
+{
+	switch (cmd) {
+	case 0x400446ce: /* S3CFB_SET_VSYNC_INT */
+		return 0;
+	default:
+		return drm_fb_helper_ioctl(info, cmd, arg);
+	}
+}
+
 static const struct fb_ops exynos_drm_fb_ops = {
 	.owner		= THIS_MODULE,
 	__FB_DEFAULT_DMAMEM_OPS_RDWR,
 	DRM_FB_HELPER_DEFAULT_OPS,
 	__FB_DEFAULT_DMAMEM_OPS_DRAW,
 	.fb_mmap        = exynos_drm_fb_mmap,
+	.fb_ioctl       = exynos_drm_fb_ioctl,
 	.fb_destroy	= exynos_drm_fb_destroy,
 };
 
