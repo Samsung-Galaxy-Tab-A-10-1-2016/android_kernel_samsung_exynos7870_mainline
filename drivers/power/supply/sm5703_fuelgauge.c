@@ -80,9 +80,36 @@ static int sm5703_fg_get_property(struct power_supply *psy,
 		/* tenths of degree C */
 		val->intval = ((s8)(ret >> 8)) * 10;
 		return 0;
+	case POWER_SUPPLY_PROP_CHARGING_ENABLED: {
+		struct power_supply *chg_psy = power_supply_get_by_name("sm5703-charger");
+
+		if (!chg_psy)
+			return -ENODEV;
+		ret = power_supply_get_property(chg_psy, psp, val);
+		power_supply_put(chg_psy);
+		return ret;
+	}
 	default:
 		return -EINVAL;
 	}
+}
+
+static int sm5703_fg_set_property(struct power_supply *psy,
+				  enum power_supply_property psp,
+				  const union power_supply_propval *val)
+{
+	struct power_supply *chg_psy;
+	int ret;
+
+	if (psp != POWER_SUPPLY_PROP_CHARGING_ENABLED)
+		return -EINVAL;
+
+	chg_psy = power_supply_get_by_name("sm5703-charger");
+	if (!chg_psy)
+		return -ENODEV;
+	ret = power_supply_set_property(chg_psy, psp, val);
+	power_supply_put(chg_psy);
+	return ret;
 }
 
 static enum power_supply_property sm5703_fg_props[] = {
@@ -92,6 +119,7 @@ static enum power_supply_property sm5703_fg_props[] = {
 	POWER_SUPPLY_PROP_VOLTAGE_OCV,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
 	POWER_SUPPLY_PROP_TEMP,
+	POWER_SUPPLY_PROP_CHARGING_ENABLED,
 };
 
 static const struct power_supply_desc sm5703_fg_desc = {
@@ -103,6 +131,7 @@ static const struct power_supply_desc sm5703_fg_desc = {
 	.properties = sm5703_fg_props,
 	.num_properties = ARRAY_SIZE(sm5703_fg_props),
 	.get_property = sm5703_fg_get_property,
+	.set_property = sm5703_fg_set_property,
 };
 
 static int sm5703_fg_probe(struct i2c_client *client)

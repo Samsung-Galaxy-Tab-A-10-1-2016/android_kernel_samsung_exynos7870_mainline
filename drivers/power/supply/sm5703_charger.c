@@ -42,6 +42,33 @@ static int sm5703_chg_get_property(struct power_supply *psy,
 		else
 			val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
 		return 0;
+	case POWER_SUPPLY_PROP_CHARGING_ENABLED:
+		ret = regmap_read(chg->regmap, SM5703_REG_CNTL, &reg);
+		if (ret)
+			return ret;
+		val->intval = (reg & SM5703_OP_MODE_MASK) == SM5703_OP_MODE_CHG_ON;
+		return 0;
+	default:
+		return -EINVAL;
+	}
+}
+
+static int sm5703_chg_set_property(struct power_supply *psy,
+				   enum power_supply_property psp,
+				   const union power_supply_propval *val)
+{
+	struct sm5703_chg_data *chg = power_supply_get_drvdata(psy);
+	unsigned int reg;
+	int ret;
+
+	switch (psp) {
+	case POWER_SUPPLY_PROP_CHARGING_ENABLED:
+		ret = regmap_read(chg->regmap, SM5703_REG_CNTL, &reg);
+		if (ret)
+			return ret;
+		reg &= ~SM5703_OP_MODE_MASK;
+		reg |= val->intval ? SM5703_OP_MODE_CHG_ON : SM5703_OP_MODE_SUSPEND;
+		return regmap_write(chg->regmap, SM5703_REG_CNTL, reg);
 	default:
 		return -EINVAL;
 	}
@@ -50,6 +77,7 @@ static int sm5703_chg_get_property(struct power_supply *psy,
 static enum power_supply_property sm5703_chg_props[] = {
 	POWER_SUPPLY_PROP_ONLINE,
 	POWER_SUPPLY_PROP_STATUS,
+	POWER_SUPPLY_PROP_CHARGING_ENABLED,
 };
 
 static const struct power_supply_desc sm5703_chg_desc = {
@@ -58,6 +86,7 @@ static const struct power_supply_desc sm5703_chg_desc = {
 	.properties = sm5703_chg_props,
 	.num_properties = ARRAY_SIZE(sm5703_chg_props),
 	.get_property = sm5703_chg_get_property,
+	.set_property = sm5703_chg_set_property,
 };
 
 static int sm5703_chg_probe(struct platform_device *pdev)
