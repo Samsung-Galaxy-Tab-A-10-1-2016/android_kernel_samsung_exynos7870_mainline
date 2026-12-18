@@ -547,6 +547,11 @@
 &usbdrd {
 	vdd33-supply = <&vdd_ldo8>;
 	status = "okay";
+
+	usb@0 {
+		dr_mode = "peripheral";
+		/delete-property/ usb-role-switch;
+	};
 };
 
 &i2c6 {
