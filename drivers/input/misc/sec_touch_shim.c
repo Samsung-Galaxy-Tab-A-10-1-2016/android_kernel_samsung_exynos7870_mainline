@@ -9,7 +9,6 @@
  * exposes the expected nodes so the HAL can register normally.
  */
 
-#include <linux/class.h>
 #include <linux/device.h>
 #include <linux/module.h>
 #include <linux/slab.h>
