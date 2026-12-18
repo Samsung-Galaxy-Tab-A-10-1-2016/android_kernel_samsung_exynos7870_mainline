@@ -1201,6 +1201,11 @@ static void __fill_var(struct fb_var_screeninfo *var, struct fb_info *info,
 {
 	int i;
 
+	/* Some legacy Android hwcomposer blobs request a zero visible size
+	 * and then read xres/yres back. fbdev emulation must report the real
+	 * framebuffer size for both visible and virtual resolutions. */
+	var->xres = fb->width;
+	var->yres = fb->height;
 	var->xres_virtual = fb->width;
 	var->yres_virtual = fb->height;
 	var->accel_flags = 0;
