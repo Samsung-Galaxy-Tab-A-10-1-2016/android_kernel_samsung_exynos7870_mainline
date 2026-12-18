@@ -206,7 +206,19 @@
 	};
 };
 
+/* G3D power island (PMU 0x10484000, same as stock pd-g3d). gtaxl only. */
+&soc {
+	pd_g3d: power-domain@10484000 {
+		compatible = "samsung,exynos7870-pd",
+			     "samsung,exynos5433-pd";
+		reg = <0x10484000 0x20>;
+		#power-domain-cells = <0>;
+		label = "g3d";
+	};
+};
+
 &gpu {
+	power-domains = <&pd_g3d>;
 	status = "okay";
 };
 
