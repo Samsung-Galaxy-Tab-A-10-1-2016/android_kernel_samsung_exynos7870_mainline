@@ -47,6 +47,8 @@ struct panel_info {
 	struct gpio_desc *enable_gpio;
 	struct gpio_desc *pp33_gpio;
 	struct gpio_desc *pp18_gpio;
+	struct gpio_desc *reset_gpio;	/* optional: gtaxl wires RESET separately */
+	struct regulator *vdd;		/* optional: gtaxl LCD_1P8 */
 };
 
 static inline struct panel_info *to_panel_info(struct drm_panel *panel)
@@ -56,6 +58,8 @@ static inline struct panel_info *to_panel_info(struct drm_panel *panel)
 
 static void disable_gpios(struct panel_info *pinfo)
 {
+	if (pinfo->reset_gpio)
+		gpiod_set_value(pinfo->reset_gpio, 1);	/* assert reset */
 	gpiod_set_value(pinfo->enable_gpio, 0);
 	if (pinfo->pp33_gpio) gpiod_set_value(pinfo->pp33_gpio, 0);
 	if (pinfo->pp18_gpio) gpiod_set_value(pinfo->pp18_gpio, 0);
@@ -110,6 +114,11 @@ static int boe_panel_unprepare(struct drm_panel *panel)
 
 	disable_gpios(pinfo);
 
+	if (pinfo->vdd) {
+		usleep_range(10000, 11000);
+		regulator_disable(pinfo->vdd);
+	}
+
 	return 0;
 }
 
@@ -117,6 +126,31 @@ static int boe_panel_prepare(struct drm_panel *panel)
 {
 	struct panel_info *pinfo = to_panel_info(panel);
 	int err;
+
+	if (pinfo->reset_gpio) {
+		/*
+		 * gtaxl (stock decon_board sequence): LCD_1P8 on, 10ms, buck
+		 * enable high once, 15ms, then RESET pulse high/low/high
+		 * (physical) with 10ms steps. reset-gpios is active-low, so
+		 * logical 0 = released.
+		 */
+		if (pinfo->vdd) {
+			err = regulator_enable(pinfo->vdd);
+			if (err)
+				return err;
+		}
+		usleep_range(10000, 11000);
+		gpiod_set_value(pinfo->enable_gpio, 1);
+		usleep_range(15000, 16000);
+
+		gpiod_set_value(pinfo->reset_gpio, 0);
+		usleep_range(10000, 11000);
+		gpiod_set_value(pinfo->reset_gpio, 1);
+		usleep_range(10000, 11000);
+		gpiod_set_value(pinfo->reset_gpio, 0);
+		usleep_range(10000, 11000);
+		return 0;
+	}
 
 	if (pinfo->pp18_gpio) gpiod_set_value(pinfo->pp18_gpio, 1);
 	/* T1: 5ms - 6ms */
@@ -834,6 +868,19 @@ static int panel_add(struct panel_info *pinfo)
 	if (IS_ERR(pinfo->pp33_gpio))
 		return dev_err_probe(dev, PTR_ERR(pinfo->pp33_gpio),
 				     "failed to get pp33 gpio\n");
+
+	pinfo->reset_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_LOW);
+	if (IS_ERR(pinfo->reset_gpio))
+		return dev_err_probe(dev, PTR_ERR(pinfo->reset_gpio),
+				     "failed to get reset gpio\n");
+
+	pinfo->vdd = devm_regulator_get_optional(dev, "vdd");
+	if (IS_ERR(pinfo->vdd)) {
+		if (PTR_ERR(pinfo->vdd) != -ENODEV)
+			return dev_err_probe(dev, PTR_ERR(pinfo->vdd),
+					     "failed to get vdd supply\n");
+		pinfo->vdd = NULL;
+	}
 
 	pinfo->enable_gpio = devm_gpiod_get(dev, "enable", GPIOD_OUT_HIGH);
 	if (IS_ERR(pinfo->enable_gpio)) {
