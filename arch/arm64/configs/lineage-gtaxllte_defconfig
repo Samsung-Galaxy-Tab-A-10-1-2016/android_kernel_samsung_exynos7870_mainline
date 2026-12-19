@@ -701,5 +701,4 @@ CONFIG_GTAXL_COMPAT_BLOCKDEV=y
 # gtaxl: force full loglevel cmdline so pstore/ramoops
 # captures the entire kernel log on every reboot.
 CONFIG_CMDLINE="loglevel=8 console=ram androidboot.hardware=samsungexynos7870 sec_debug.level=0 sec_watchdog.sec_pet=5 androidboot.debug_level=0x4f4c androidboot.selinux=permissive sec_debug.sjl=1 lcdtype=8550656 consoleblank=0 vmalloc=384m sec_debug.reset_reason=5 sec_reset.reset_reason=5 firmware_class.path=/vendor/firmware"
-# CONFIG_CMDLINE_FORCE is not set
-CONFIG_CMDLINE_EXTEND=y
+CONFIG_CMDLINE_FORCE=y
