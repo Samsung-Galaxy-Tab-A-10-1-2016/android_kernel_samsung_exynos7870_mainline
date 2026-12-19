@@ -188,6 +188,7 @@
 		compatible = "boe,himax8279d10p";
 		reg = <0>;
 
+		vdd-supply = <&vdd_lcd18>;
 		reset-gpios = <&gpd4 1 GPIO_ACTIVE_LOW>;
 		enable-gpios = <&gpd3 4 GPIO_ACTIVE_HIGH>;
 
@@ -328,6 +329,17 @@
 				regulator-name = "vdd_ldo32";
 				regulator-min-microvolt = <3300000>;
 				regulator-max-microvolt = <3300000>;
+			};
+
+			/* LCD 1.8V rail (stock LOS20: LDO35 "LCD_1P8", boot-on).
+			 * The panel driver's pp18/pp33 GPIOs are optional on gtaxl,
+			 * so this regulator is the only thing powering the panel IO. */
+			vdd_lcd18: ldo35 {
+				regulator-name = "LCD_1P8";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-boot-on;
+				regulator-always-on;
 			};
 		};
 	};
