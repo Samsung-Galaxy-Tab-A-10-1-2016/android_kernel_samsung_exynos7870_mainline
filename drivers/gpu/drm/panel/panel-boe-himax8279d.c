@@ -139,36 +139,11 @@ static int boe_panel_prepare(struct drm_panel *panel)
 	/* T5: 5ms - 6ms */
 	usleep_range(5000, 6000);
 
-	/* send init code */
-	err = send_mipi_cmds(panel, pinfo->desc->on_cmds);
-	if (err < 0) {
-		dev_err(panel->dev, "failed to send DCS Init Code: %d\n", err);
-		goto poweroff;
-	}
-
-	err = mipi_dsi_dcs_exit_sleep_mode(pinfo->link);
-	if (err < 0) {
-		dev_err(panel->dev, "failed to exit sleep mode: %d\n", err);
-		goto poweroff;
-	}
-
-	/* T6: 120ms - 121ms */
-	usleep_range(120000, 121000);
-
-	err = mipi_dsi_dcs_set_display_on(pinfo->link);
-	if (err < 0) {
-		dev_err(panel->dev, "failed to set display on: %d\n", err);
-		goto poweroff;
-	}
-
-	/* T7: 20ms - 21ms */
-	usleep_range(20000, 21000);
-
+	/* DCS commands are sent from enable(): on this Exynos DSI host the
+	 * bridge sets DSIM_STATE_ENABLED in atomic_pre_enable(), which runs
+	 * after panel prepare(). Sending them here returns -EINVAL and the
+	 * panel never initializes. */
 	return 0;
-
-poweroff:
-	disable_gpios(pinfo);
-	return err;
 }
 
 static int boe_panel_enable(struct drm_panel *panel)
@@ -176,6 +151,22 @@ static int boe_panel_enable(struct drm_panel *panel)
 	struct panel_info *pinfo = to_panel_info(panel);
 	int ret;
 
+	/* The DSI host is now enabled (DSIM_STATE_ENABLED), so DCS transfers
+	 * are accepted. Send the vendor init code here rather than in
+	 * prepare(). */
+	ret = send_mipi_cmds(panel, pinfo->desc->on_cmds);
+	if (ret < 0) {
+		dev_err(panel->dev, "failed to send DCS Init Code: %d\n", ret);
+		return ret;
+	}
+
+	ret = mipi_dsi_dcs_exit_sleep_mode(pinfo->link);
+	if (ret < 0) {
+		dev_err(panel->dev, "failed to exit sleep mode: %d\n", ret);
+		return ret;
+	}
+
+	/* T6: 120ms - 121ms */
 	usleep_range(120000, 121000);
 
 	ret = mipi_dsi_dcs_set_display_on(pinfo->link);
@@ -183,6 +174,9 @@ static int boe_panel_enable(struct drm_panel *panel)
 		dev_err(panel->dev, "failed to set display on: %d\n", ret);
 		return ret;
 	}
+
+	/* T7: 20ms - 21ms */
+	usleep_range(20000, 21000);
 
 	return 0;
 }
