@@ -1136,7 +1136,7 @@ int kbase_jd_submit(struct kbase_context *kctx,
 	}
 
 	if (stride != sizeof(base_jd_atom_v2)) {
-		dev_err(kbdev->dev, "Stride passed to job_submit doesn't match kernel");
+		dev_err(kbdev->dev, "Stride passed to job_submit doesn't match kernel (stride=%d, expected=%zu)", stride, sizeof(base_jd_atom_v2));
 		return -EINVAL;
 	}
 
