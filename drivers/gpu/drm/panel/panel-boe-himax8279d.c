@@ -49,6 +49,7 @@ struct panel_info {
 	struct gpio_desc *pp18_gpio;
 	struct gpio_desc *reset_gpio;	/* optional: gtaxl wires RESET separately */
 	struct regulator *vdd;		/* optional: gtaxl LCD_1P8 */
+	bool init_in_prepare;		/* gtaxl: DSI host first, init before video */
 };
 
 static inline struct panel_info *to_panel_info(struct drm_panel *panel)
@@ -149,7 +150,7 @@ static int boe_panel_prepare(struct drm_panel *panel)
 		usleep_range(10000, 11000);
 		gpiod_set_value(pinfo->reset_gpio, 0);
 		usleep_range(10000, 11000);
-		return 0;
+		goto send_init;
 	}
 
 	if (pinfo->pp18_gpio) gpiod_set_value(pinfo->pp18_gpio, 1);
@@ -173,11 +174,39 @@ static int boe_panel_prepare(struct drm_panel *panel)
 	/* T5: 5ms - 6ms */
 	usleep_range(5000, 6000);
 
-	/* DCS commands are sent from enable(): on this Exynos DSI host the
-	 * bridge sets DSIM_STATE_ENABLED in atomic_pre_enable(), which runs
-	 * after panel prepare(). Sending them here returns -EINVAL and the
-	 * panel never initializes. */
+	/* boards without reset-gpios (gtanotexl): init stays in enable() */
+	if (!pinfo->init_in_prepare)
+		return 0;
+
+send_init:
+	/*
+	 * prepare_prev_first is set in panel_add(): the DSI host bridge is
+	 * pre-enabled (DSIM_STATE_ENABLED, clocks/PHY up) before this runs, so
+	 * the vendor init code can be sent here, while the host is still in
+	 * command (LP) mode and video output has not been started. Sending it
+	 * from enable() put the DCS burst on the link while the host was
+	 * already streaming video and ended in an SError panic.
+	 */
+	err = send_mipi_cmds(panel, pinfo->desc->on_cmds);
+	if (err < 0) {
+		dev_err(panel->dev, "failed to send DCS Init Code: %d\n", err);
+		goto poweroff;
+	}
+
+	err = mipi_dsi_dcs_exit_sleep_mode(pinfo->link);
+	if (err < 0) {
+		dev_err(panel->dev, "failed to exit sleep mode: %d\n", err);
+		goto poweroff;
+	}
+
+	/* T6: 120ms - 121ms */
+	usleep_range(120000, 121000);
+
 	return 0;
+
+poweroff:
+	disable_gpios(pinfo);
+	return err;
 }
 
 static int boe_panel_enable(struct drm_panel *panel)
@@ -185,23 +214,23 @@ static int boe_panel_enable(struct drm_panel *panel)
 	struct panel_info *pinfo = to_panel_info(panel);
 	int ret;
 
-	/* The DSI host is now enabled (DSIM_STATE_ENABLED), so DCS transfers
-	 * are accepted. Send the vendor init code here rather than in
-	 * prepare(). */
-	ret = send_mipi_cmds(panel, pinfo->desc->on_cmds);
-	if (ret < 0) {
-		dev_err(panel->dev, "failed to send DCS Init Code: %d\n", ret);
-		return ret;
-	}
+	if (!pinfo->init_in_prepare) {
+		/* legacy flow: DSI host is enabled now, send the init code */
+		ret = send_mipi_cmds(panel, pinfo->desc->on_cmds);
+		if (ret < 0) {
+			dev_err(panel->dev, "failed to send DCS Init Code: %d\n", ret);
+			return ret;
+		}
 
-	ret = mipi_dsi_dcs_exit_sleep_mode(pinfo->link);
-	if (ret < 0) {
-		dev_err(panel->dev, "failed to exit sleep mode: %d\n", ret);
-		return ret;
-	}
+		ret = mipi_dsi_dcs_exit_sleep_mode(pinfo->link);
+		if (ret < 0) {
+			dev_err(panel->dev, "failed to exit sleep mode: %d\n", ret);
+			return ret;
+		}
 
-	/* T6: 120ms - 121ms */
-	usleep_range(120000, 121000);
+		/* T6: 120ms - 121ms */
+		usleep_range(120000, 121000);
+	}
 
 	ret = mipi_dsi_dcs_set_display_on(pinfo->link);
 	if (ret < 0) {
@@ -891,6 +920,11 @@ static int panel_add(struct panel_info *pinfo)
 	ret = drm_panel_of_backlight(&pinfo->base);
 	if (ret)
 		return ret;
+
+	if (pinfo->reset_gpio) {
+		pinfo->init_in_prepare = true;
+		pinfo->base.prepare_prev_first = true;
+	}
 
 	drm_panel_add(&pinfo->base);
 

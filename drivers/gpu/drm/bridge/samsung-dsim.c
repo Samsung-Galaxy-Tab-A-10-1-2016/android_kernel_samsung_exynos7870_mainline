@@ -2127,6 +2127,14 @@ static ssize_t samsung_dsim_host_transfer(struct mipi_dsi_host *host,
 	if (!(dsi->state & DSIM_STATE_ENABLED))
 		return -EINVAL;
 
+	/*
+	 * Never touch the DSIM registers while the block is runtime suspended
+	 * (clocks/PHY off): on Exynos that is an external abort delivered as an
+	 * asynchronous SError, i.e. a kernel panic.
+	 */
+	if (WARN_ON_ONCE(pm_runtime_suspended(dsi->dev)))
+		return -EIO;
+
 	ret = samsung_dsim_init(dsi);
 	if (ret)
 		return ret;
