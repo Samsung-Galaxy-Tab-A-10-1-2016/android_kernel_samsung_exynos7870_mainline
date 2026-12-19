@@ -58,6 +58,12 @@ static int exynos_drm_fb_ioctl(struct fb_info *info, unsigned int cmd,
 	case 0x400446ce: /* S3CFB_SET_VSYNC_INT */
 		return 0;
 	default:
+		/* S3CFB_WIN_CONFIG (_IOW('F', 209, ...)) drives the legacy Samsung
+		 * overlay windows. fbdev emulation cannot program DECON windows, but
+		 * the blob calls it to clear the screen and treats any error as fatal.
+		 * Accept it so the composer keeps running. */
+		if (_IOC_TYPE(cmd) == 'F' && _IOC_NR(cmd) == 209)
+			return 0;
 		return drm_fb_helper_ioctl(info, cmd, arg);
 	}
 }
