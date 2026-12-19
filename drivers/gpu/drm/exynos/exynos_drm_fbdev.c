@@ -9,6 +9,8 @@
  */
 
 #include <linux/fb.h>
+#include <linux/dma-buf.h>
+#include <linux/scatterlist.h>
 
 #include <drm/drm_crtc_helper.h>
 #include <drm/drm_drv.h>
@@ -51,6 +53,78 @@ static void exynos_drm_fb_destroy(struct fb_info *info)
  * Our DECON driver keeps the frame IRQ armed for the legacy vsync sysfs, so
  * accept the ioctl and report success instead of ENOTTY (which makes the
  * blob fall back to a bogus 0x0 framebuffer path). */
+/* Legacy Samsung S3CFB_WIN_CONFIG layout (decon.h, arm64, MAX_DECON_WIN=7):
+ *   struct decon_win_config_data { int fence; int fd_odma;
+ *                                  struct decon_win_config config[8]; };
+ *   config[0] at byte 8, fd_idma[0] at config+4, src at config+116.
+ * The blob in this ROM uses 1416 bytes (8 * 176 + 8); both put the first
+ * buffer fd at offset 12. Copy the first BUFFER layer into the console fb. */
+static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
+{
+	struct dma_buf *dmabuf;
+	struct dma_buf_attachment *attach;
+	struct sg_table *sgt;
+	struct scatterlist *sg;
+	unsigned char __user *src;
+	size_t copy, off = 0;
+	int fd, ret = 0;
+	u32 w, h;
+	u8 cfg[1416];
+
+	if (copy_from_user(cfg, arg, sizeof(cfg)))
+		return -EFAULT;
+
+	/* config[0].state: 0=disabled 1=color 2=buffer 3=update */
+	if (cfg[8] != 2)
+		return 0;
+
+	/* config[0].fd_idma[0] @ config[0]+4 = byte 12 */
+	fd = *(int *)&cfg[12];
+	if (fd < 0)
+		return 0;
+
+	dmabuf = dma_buf_get(fd);
+	if (IS_ERR(dmabuf))
+		return PTR_ERR(dmabuf);
+
+	attach = dma_buf_attach(dmabuf, info->dev);
+	if (IS_ERR(attach)) {
+		ret = PTR_ERR(attach);
+		goto out_buf;
+	}
+	sgt = dma_buf_map_attachment(attach, DMA_BIDIRECTIONAL);
+	if (IS_ERR(sgt)) {
+		ret = PTR_ERR(sgt);
+		goto out_attach;
+	}
+
+	/* config[0].src.w/h @ config[0]+116+8 = byte 132 (decon_frame.x,y,w,h) */
+	w = *(u32 *)&cfg[132];
+	h = *(u32 *)&cfg[136];
+	if (!w || !h || w > info->var.xres || h > info->var.yres) {
+		w = info->var.xres;
+		h = info->var.yres;
+	}
+
+	copy = min_t(size_t, w * h * 4, info->screen_size);
+	for_each_sg(sgt->sgl, sg, sgt->nents, 0) {
+		src = sg_virt(sg);
+		if (!src || off >= copy)
+			break;
+		if (copy + 0 > info->screen_size)
+			break;
+		memcpy(info->screen_buffer + off, src, min_t(size_t, sg->length, copy - off));
+		off += sg->length;
+	}
+
+	dma_buf_unmap_attachment(attach, sgt, DMA_BIDIRECTIONAL);
+out_attach:
+	dma_buf_detach(dmabuf, attach);
+out_buf:
+	dma_buf_put(dmabuf);
+	return ret;
+}
+
 static int exynos_drm_fb_ioctl(struct fb_info *info, unsigned int cmd,
 			      unsigned long arg)
 {
@@ -58,12 +132,14 @@ static int exynos_drm_fb_ioctl(struct fb_info *info, unsigned int cmd,
 	case 0x400446ce: /* S3CFB_SET_VSYNC_INT */
 		return 0;
 	default:
-		/* S3CFB_WIN_CONFIG (_IOW('F', 209, ...)) drives the legacy Samsung
-		 * overlay windows. fbdev emulation cannot program DECON windows, but
-		 * the blob calls it to clear the screen and treats any error as fatal.
-		 * Accept it so the composer keeps running. */
+		/* S3CFB_WIN_CONFIG (_IOW('F', 209, ...)): Samsung's hwcomposer
+		 * hands the composed framebuffer to DECON as a dma-buf fd. fbdev
+		 * emulation cannot program DECON overlay windows, so import that
+		 * buffer and blit it into the fbdev console buffer, which is the
+		 * DRM framebuffer the DECON scanout actually reads. Without this the
+		 * panel stays black even though SurfaceFlinger renders correctly. */
 		if (_IOC_TYPE(cmd) == 'F' && _IOC_NR(cmd) == 209)
-			return 0;
+			return exynos_fb_win_config(info, (void __user *)arg);
 		return drm_fb_helper_ioctl(info, cmd, arg);
 	}
 }
