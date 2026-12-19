@@ -67,7 +67,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	struct scatterlist *sg;
 	unsigned char __user *src;
 	size_t copy, off = 0;
-	int fd, ret = 0;
+	int fd, ret = 0, i;
 	u32 w, h;
 	u8 cfg[1416];
 
@@ -107,7 +107,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	}
 
 	copy = min_t(size_t, w * h * 4, info->screen_size);
-	for_each_sg(sgt->sgl, sg, sgt->nents, 0) {
+	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
 		src = sg_virt(sg);
 		if (!src || off >= copy)
 			break;
