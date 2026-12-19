@@ -641,6 +641,7 @@ static const struct samsung_dsim_driver_data exynos7870_dsi_driver_data = {
 	.num_clks = ARRAY_SIZE(exynos7870_clk_bulk_data),
 	.max_freq = 1500,
 	.wait_for_hdr_fifo = 0,
+	.fifoctrl_exynos7870 = 1,
 	.wait_for_reset = 1,
 	.num_bits_resol = 12,
 	.video_mode_bit = 18,
@@ -1375,6 +1376,32 @@ static void samsung_dsim_force_bta(struct samsung_dsim *dsi)
 	samsung_dsim_write(dsi, DSIM_ESCMODE_REG, v);
 }
 
+/*
+ * Exynos7870: the stock driver waits for the SFR packet-header FIFO to drain
+ * (FIFOCTRL bit 10) after every command. Without any flow control the 283
+ * back-to-back init commands of the panel overrun the tiny SFR FIFOs and the
+ * block answers the APB write with an error, which arrives as an asynchronous
+ * SError (kernel panic). Wait for "header empty" and "payload not full".
+ */
+#define DSIM7870_PL_FULL	BIT(9)
+#define DSIM7870_PH_EMPTY	BIT(10)
+
+static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
+{
+	u32 reg;
+	int ret;
+
+	ret = read_poll_timeout(samsung_dsim_read, reg,
+				(reg & DSIM7870_PH_EMPTY) &&
+				!(need_pl && (reg & DSIM7870_PL_FULL)),
+				5, 50 * USEC_PER_MSEC, false, dsi,
+				DSIM_FIFOCTRL_REG);
+	if (ret)
+		dev_err(dsi->dev, "SFR FIFO did not drain (FIFOCTRL %08x)\n",
+			reg);
+	return ret;
+}
+
 static void samsung_dsim_send_to_fifo(struct samsung_dsim *dsi,
 				      struct samsung_dsim_transfer *xfer)
 {
@@ -1391,6 +1418,23 @@ static void samsung_dsim_send_to_fifo(struct samsung_dsim *dsi,
 
 	if (length > DSI_TX_FIFO_SIZE)
 		length = DSI_TX_FIFO_SIZE;
+
+	if (driver_data->fifoctrl_exynos7870) {
+		static unsigned int n;
+
+		/* TEMP diagnostic: state before the first packets of a burst */
+		if (first && (n++ < 4 || !(n % 64)))
+			dev_info(dev, "dsim tx #%u: LINK %08x DPHY %08x CLK %08x CFG %08x FIFO %08x INT %08x\n",
+				 n,
+				 samsung_dsim_read(dsi, DSIM_LINK_STATUS_REG),
+				 samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG),
+				 samsung_dsim_read(dsi, DSIM_CLKCTRL_REG),
+				 samsung_dsim_read(dsi, DSIM_CONFIG_REG),
+				 samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG),
+				 samsung_dsim_read(dsi, DSIM_INTSRC_REG));
+		if (samsung_dsim_7870_wait_fifo(dsi, length > 0))
+			return;
+	}
 
 	xfer->tx_done += length;
 

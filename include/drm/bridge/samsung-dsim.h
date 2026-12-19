@@ -58,6 +58,8 @@ struct samsung_dsim_driver_data {
 	unsigned int has_freqband:1;
 	unsigned int has_clklane_stop:1;
 	unsigned int has_broken_fifoctrl_emptyhdr:1;
+	/* Exynos7870 FIFOCTRL layout: PL full b9, PH empty b10, PH full b11 */
+	unsigned int fifoctrl_exynos7870:1;
 	unsigned int has_sfrctrl:1;
 	unsigned int has_cmd_mode_timing:1;
 	struct clk_bulk_data *clk_data;
