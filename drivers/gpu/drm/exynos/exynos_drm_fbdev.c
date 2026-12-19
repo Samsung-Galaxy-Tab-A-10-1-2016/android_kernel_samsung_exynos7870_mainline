@@ -75,6 +75,13 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 		return -EFAULT;
 
 	/* config[0].state: 0=disabled 1=color 2=buffer 3=update */
+	{
+		static int dbg;
+		if (dbg++ < 30)
+			pr_info("gtaxl-wc: state[0]=%d state[1]=%d fd12=%d fd16=%d fd20=%d fd24=%d fd28=%d fd32=%d\n",
+				cfg[8], cfg[8+168], *(int *)&cfg[12], *(int *)&cfg[16],
+				*(int *)&cfg[20], *(int *)&cfg[24], *(int *)&cfg[28], *(int *)&cfg[32]);
+	}
 	if (cfg[8] != 2)
 		return 0;
 
