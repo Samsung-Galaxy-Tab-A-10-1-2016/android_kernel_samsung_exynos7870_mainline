@@ -880,6 +880,15 @@ typedef struct base_jd_atom_v2 {
 	u8 device_nr;			    /**< coregroup when BASE_JD_REQ_SPECIFIC_COHERENT_GROUP specified */
 	u8 padding[1];
 	base_jd_core_req core_req;          /**< core requirements */
+	/* Samsung's libGLES_mali.so (r28p0-01rel0, built with the vendor's
+	 * SRUK-MALI_SYSTRACE_SUPPORT layout) submits atoms with a 64-byte
+	 * stride. The stock Exynos7870 kernel's base_jd_atom_v2 carries these
+	 * three trailing systrace fields; without them our struct is 48 bytes
+	 * and kbase_jd_submit rejects every job with a stride mismatch.
+	 * Keep them so the kernel and userspace agree on the ABI. */
+	u32 gles_ctx_handle;
+	u32 frame_number;
+	void *surfacep;
 } base_jd_atom_v2;
 
 typedef enum base_external_resource_access {
