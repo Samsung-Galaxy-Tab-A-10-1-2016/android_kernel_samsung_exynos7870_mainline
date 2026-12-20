@@ -2517,8 +2517,10 @@ static int samsung_dsim_suspend(struct device *dev)
 		samsung_dsim_disable_irq(dsi);
 	}
 
-	dsi->state &= ~DSIM_STATE_CMD_LPM;
-
+	/* Do NOT clear DSIM_STATE_CMD_LPM here: the ESCMODE CMD_LPDT_LP hardware
+	 * bit is not restored by the suspend/resume path, so clearing only the
+	 * software copy makes send_to_fifo() compute NEQV() from a stale state
+	 * after resume and leave DCS transfers in slow LP mode. */
 	phy_power_off(dsi->phy);
 
 	clk_bulk_disable_unprepare(driver_data->num_clks, driver_data->clk_data);
