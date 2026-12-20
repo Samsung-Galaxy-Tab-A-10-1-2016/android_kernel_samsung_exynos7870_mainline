@@ -2,6 +2,7 @@
 config TOUCHSCREEN_FTS1BA90A
 	tristate "STMicroelectronics FTS1BA90A I2C touchscreen (stm,fts_touch)"
 	depends on I2C
+	select TOUCHSCREEN_STMFTS
 	help
 	  Say Y here to enable STMicroelectronics FingerTipS FTS1BA90A
 	  touchscreen support for Samsung Exynos7870 tablets (base revisions).
