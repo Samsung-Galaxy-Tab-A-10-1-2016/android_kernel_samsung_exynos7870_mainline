@@ -2509,6 +2509,13 @@ static int samsung_dsim_suspend(struct device *dev)
 
 	usleep_range(10000, 20000);
 
+	/* Also drop DSIM_STATE_ENABLED: after resume the panel re-runs prepare()
+	 * and host_transfer() must re-init the DSIM from the same state as a cold
+	 * boot (INITIALIZED only). Leaving ENABLED set makes the re-init happen
+	 * with the link/video already live, which stalls the SFR FIFO and makes
+	 * all 284 DCS commands take 50ms each. Match atomic_post_disable(). */
+	dsi->state &= ~DSIM_STATE_ENABLED;
+
 	if (dsi->state & DSIM_STATE_INITIALIZED) {
 		dsi->state &= ~DSIM_STATE_INITIALIZED;
 
