@@ -59,16 +59,73 @@ static void exynos_drm_fb_destroy(struct fb_info *info)
  *   config[0] at byte 8, fd_idma[0] at config+4, src at config+116.
  * The blob in this ROM uses 1416 bytes (8 * 176 + 8); both put the first
  * buffer fd at offset 12. Copy the first BUFFER layer into the console fb. */
+/* Byte index of the R, G and B components inside a 32-bit source pixel for
+ * enum decon_pixel_format values 0..7 (ARGB, ABGR, RGBA, BGRA, XRGB, XBGR,
+ * RGBX, BGRX), named in memory byte order like the Android HAL formats. */
+static void exynos_fb_fmt_to_pos(u32 fmt, int *r, int *g, int *b)
+{
+	static const s8 pos[8][3] = {
+		{ 1, 2, 3 },	/* ARGB */
+		{ 3, 2, 1 },	/* ABGR */
+		{ 0, 1, 2 },	/* RGBA */
+		{ 2, 1, 0 },	/* BGRA */
+		{ 1, 2, 3 },	/* XRGB */
+		{ 3, 2, 1 },	/* XBGR */
+		{ 0, 1, 2 },	/* RGBX */
+		{ 2, 1, 0 },	/* BGRX */
+	};
+
+	if (fmt > 7)
+		fmt = 6;
+	*r = pos[fmt][0];
+	*g = pos[fmt][1];
+	*b = pos[fmt][2];
+}
+
+/* Convert 32-bit pixels to XRGB8888 (bytes B,G,R,X). len is a multiple of 4. */
+static void exynos_fb_copy_convert(void *dst, const void *src, size_t len,
+				   int rpos, int gpos, int bpos)
+{
+	const u32 *s = src;
+	u32 *d = dst;
+	size_t n = len / 4, k;
+
+	if (bpos == 0 && gpos == 1 && rpos == 2) {
+		memcpy(dst, src, len);
+		return;
+	}
+
+	if (rpos == 0 && gpos == 1 && bpos == 2) {
+		/* R,G,B,x -> B,G,R,x: swap bytes 0 and 2 */
+		for (k = 0; k < n; k++) {
+			u32 v = s[k];
+
+			d[k] = (v & 0xff00ff00) | ((v & 0xff) << 16) |
+			       ((v >> 16) & 0xff);
+		}
+		return;
+	}
+
+	for (k = 0; k < n; k++) {
+		u32 v = s[k];
+
+		d[k] = ((v >> (8 * bpos)) & 0xff) |
+		       (((v >> (8 * gpos)) & 0xff) << 8) |
+		       (((v >> (8 * rpos)) & 0xff) << 16) | 0xff000000;
+	}
+}
+
 static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 {
 	struct dma_buf *dmabuf;
 	struct dma_buf_attachment *attach;
 	struct sg_table *sgt;
 	struct scatterlist *sg;
-	unsigned char __user *src;
+	void *src;
 	size_t copy, off = 0;
 	int fd, ret = 0, i;
-	u32 w, h;
+	int rpos, gpos, bpos;
+	u32 w, h, fmt;
 	u8 cfg[1416];
 
 	if (copy_from_user(cfg, arg, sizeof(cfg)))
@@ -125,30 +182,36 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 		h = info->var.yres;
 	}
 
+	/* config[0].format (enum decon_pixel_format) sits at byte 44 of this
+	 * blob's layout. The fbdev/DRM scanout buffer is XRGB8888 (memory
+	 * bytes B,G,R,X); the composer hands us 32-bit RGB in the byte order
+	 * named by the format, so convert while copying (a raw memcpy swaps
+	 * red and blue). Unknown values keep the order the composer is
+	 * observed to use (R,G,B,x). */
+	fmt = *(u32 *)&cfg[44];
+	exynos_fb_fmt_to_pos(fmt, &rpos, &gpos, &bpos);
+
+	/* CPU reads of a buffer the GPU just wrote must be bracketed. */
+	dma_buf_begin_cpu_access(dmabuf, DMA_FROM_DEVICE);
 	copy = min_t(size_t, (size_t)w * h * 4, info->screen_size);
 	for_each_sgtable_sg(sgt, sg, i) {
+		size_t n;
+
 		src = sg_virt(sg);
 		if (!src || off >= copy)
 			break;
-		memcpy(info->screen_buffer + off, src,
-		       min_t(size_t, sg->length, copy - off));
-		off += sg->length;
+		n = min_t(size_t, sg->length, copy - off);
+		exynos_fb_copy_convert(info->screen_buffer + off, src, n,
+				       rpos, gpos, bpos);
+		off += n;
 	}
+	dma_buf_end_cpu_access(dmabuf, DMA_FROM_DEVICE);
 
 	{
 		static int copied_dbg;
 		if (copied_dbg++ < 10)
-			pr_info("gtaxl-wc: copied=%zu bytes dst=0x%px w=%u h=%u "
-			       "nents=%d orig=%d dbsize=%zu\n",
-				off, info->screen_buffer, w, h, sgt->nents,
-			       sgt->orig_nents, dmabuf->size);
-	}
-	/* Make the DRM client re-commit so the DECON plane scans the buffer we
-	 * just filled (fbcon may otherwise own the plane with its own FB). */
-	if (off > 0) {
-		struct drm_fb_helper *helper = info->par;
-		if (helper)
-			drm_client_modeset_commit_locked(&helper->client);
+			pr_info("gtaxl-wc: copied=%zu bytes w=%u h=%u fmt=%u r/g/b byte=%d/%d/%d\n",
+				off, w, h, fmt, rpos, gpos, bpos);
 	}
 	dma_buf_unmap_attachment(attach, sgt, DMA_BIDIRECTIONAL);
 out_attach:

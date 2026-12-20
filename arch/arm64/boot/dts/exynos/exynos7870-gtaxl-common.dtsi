@@ -209,6 +209,29 @@
 	};
 };
 
+/* Touch controller (STM FTS1BA90A) rails, GPIO-switched as on stock (rev04+). */
+/ {
+	tsp_dvdd: regulator-tsp-dvdd {
+		compatible = "regulator-fixed";
+		regulator-name = "tsp_dvdd";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		gpios = <&gpd1 4 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <5000>;
+	};
+
+	tsp_avdd: regulator-tsp-avdd {
+		compatible = "regulator-fixed";
+		regulator-name = "tsp_avdd";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpios = <&gpd1 6 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <5000>;
+	};
+};
+
 /* G3D power island (PMU 0x10484000, same as stock pd-g3d). gtaxl only. */
 &soc {
 	pd_g3d: power-domain@10484000 {
@@ -223,6 +246,16 @@
 &gpu {
 	power-domains = <&pd_g3d>;
 	status = "okay";
+};
+
+/*
+ * CMU_G3D registers live inside the G3D power island. Without this the
+ * generic CMU syscore suspend handler reads them while Mali runtime PM has
+ * switched the island off, which raises an external abort (SError) during
+ * system suspend. In the domain, the CMU is saved/restored by runtime PM.
+ */
+&cmu_g3d {
+	power-domains = <&pd_g3d>;
 };
 
 &hsi2c0 {
@@ -353,6 +386,8 @@
 	touchscreen@49 {
 		compatible = "stm,fts_touch";
 		reg = <0x49>;
+		vdd-supply = <&tsp_dvdd>;
+		avdd-supply = <&tsp_avdd>;
 
 		interrupt-parent = <&gpa0>;
 		interrupts = <4 IRQ_TYPE_LEVEL_LOW>;
