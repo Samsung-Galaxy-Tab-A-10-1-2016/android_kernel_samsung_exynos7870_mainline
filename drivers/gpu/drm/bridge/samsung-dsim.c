@@ -2509,6 +2509,13 @@ static int samsung_dsim_suspend(struct device *dev)
 		samsung_dsim_disable_irq(dsi);
 	}
 
+	/* Keep the ESCMODE CMD_LPDT_LP bit in sync with the software state.
+	 * The suspend path clears DSIM_STATE_CMD_LPM but the hardware register
+	 * keeps its value across suspend; after resume send_to_fifo() computes
+	 * NEQV() from a stale software state and never restores HS transmission,
+	 * so every DCS command goes out in slow LP mode (~50ms each). */
+	if (dsi->state & DSIM_STATE_CMD_LPM)
+		samsung_dsim_set_cmd_lpm(dsi, false);
 	dsi->state &= ~DSIM_STATE_CMD_LPM;
 
 	phy_power_off(dsi->phy);
