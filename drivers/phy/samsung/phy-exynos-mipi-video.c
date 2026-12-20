@@ -281,22 +281,26 @@ static int __set_phy_state(const struct exynos_mipi_phy_desc *data,
 
 	spin_lock(&state->slock);
 
-	/* disable in PMU sysreg */
-	if (!on && data->coupled_phy_id >= 0 &&
-	    state->phys[data->coupled_phy_id].phy->power_count == 0)
-		regmap_update_bits(enable_map, data->enable_reg,
-				   data->enable_val, 0);
-	/* PHY reset */
-	if (on)
-		regmap_update_bits(resetn_map, data->resetn_reg,
-				   data->resetn_val, data->resetn_val);
-	else
-		regmap_update_bits(resetn_map, data->resetn_reg,
-				   data->resetn_val, 0);
-	/* enable in PMU sysreg */
-	if (on)
+	/* Match stock __set_phy_share(): isolation bypass FIRST, then a real
+	 * reset pulse when powering on; on poweroff assert reset before pulling
+	 * the isolation back in. The old order released reset while the PHY was
+	 * still isolated, which is invisible at cold boot (bootloader left it
+	 * running) but leaves the analog PHY in a bad state after resume. */
+	if (on) {
 		regmap_update_bits(enable_map, data->enable_reg,
 				   data->enable_val, data->enable_val);
+		regmap_update_bits(resetn_map, data->resetn_reg,
+				   data->resetn_val, 0);
+		regmap_update_bits(resetn_map, data->resetn_reg,
+				   data->resetn_val, data->resetn_val);
+	} else {
+		regmap_update_bits(resetn_map, data->resetn_reg,
+				   data->resetn_val, 0);
+		if (data->coupled_phy_id >= 0 &&
+		    state->phys[data->coupled_phy_id].phy->power_count == 0)
+			regmap_update_bits(enable_map, data->enable_reg,
+					   data->enable_val, 0);
+	}
 
 	spin_unlock(&state->slock);
 
