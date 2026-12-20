@@ -1512,6 +1512,42 @@ static void samsung_dsim_diag_dump_ext(struct samsung_dsim *dsi, const char *tag
 	}
 }
 
+/*
+ * TEMP diagnostic (D3): is anything alive in the DSIM SFR window? Reads the
+ * window once, then 8 more times over ~24 ms, and reports every word whose bits
+ * changed. RXFIFO (+0x44) is skipped because reading it pops the RX FIFO.
+ * dsi->reg_base only, so no new mapping and no unclocked access.
+ * Process context only (sleeps). Remove with the other GTAXL debug.
+ */
+static void samsung_dsim_diag_live(struct samsung_dsim *dsi, const char *tag,
+				   unsigned int len)
+{
+	u32 first[48] = { }, diff[48] = { };
+	unsigned int n = min(len / 4, 48u), i, s, changed = 0;
+
+	for (i = 0; i < n; i++)
+		if (4 * i != 0x44)
+			first[i] = readl(dsi->reg_base + 4 * i);
+	for (s = 0; s < 8; s++) {
+		usleep_range(2900, 3100);
+		for (i = 0; i < n; i++)
+			if (4 * i != 0x44)
+				diff[i] |= first[i] ^ readl(dsi->reg_base + 4 * i);
+	}
+	for (i = 0; i < n; i++) {
+		if (!diff[i])
+			continue;
+		changed++;
+		dev_info(dsi->dev, "dsim live [%s] +%03x: %08x changed %08x\n",
+			 tag, 4 * i, first[i], diff[i]);
+	}
+	dev_info(dsi->dev, "dsim live [%s] done: %u of %u words changed (state %#x)\n",
+		 tag, changed, n, dsi->state);
+}
+
+/* TEMP diagnostic (D3): time at which the SFR header FIFO was free, per packet */
+static ktime_t diag_pace_t[11];
+
 static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 {
 	u32 reg;
@@ -1543,6 +1579,8 @@ static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 		if (!dsi->diag_dumped) {
 			dsi->diag_dumped = true;
 			samsung_dsim_diag_dump(dsi, "first-fifo-timeout");
+			if (dsi->driver_data->fifoctrl_exynos7870)
+				samsung_dsim_diag_live(dsi, "first-timeout", 0xb0);
 		}
 
 		/* Stock recovery: pulse INIT_SFR (FIFOCTRL bit 1) so one stuck
@@ -1592,8 +1630,29 @@ static void samsung_dsim_send_to_fifo(struct samsung_dsim *dsi,
 				 samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG),
 				 samsung_dsim_read(dsi, DSIM_LINK_STATUS_REG),
 				 samsung_dsim_read(dsi, DSIM_ESCMODE_REG));
+
+		/* TEMP diagnostic (D3): liveness of the DSIM window at pkt1 of every init */
+		if (first && dsi->diag_pkts == 1)
+			samsung_dsim_diag_live(dsi, "pkt1", 0xb0);
+
 		if (samsung_dsim_7870_wait_fifo(dsi, length > 0))
 			return;
+
+		/* TEMP diagnostic (D3): pacing of the first 10 packets of every init */
+		if (first && dsi->diag_pkts <= 10) {
+			diag_pace_t[dsi->diag_pkts] = ktime_get();
+			if (dsi->diag_pkts == 10)
+				dev_info(dev, "dsim pace (us) pkt2..10 FIFO-free deltas: %lld %lld %lld %lld %lld %lld %lld %lld %lld\n",
+					 ktime_us_delta(diag_pace_t[2], diag_pace_t[1]),
+					 ktime_us_delta(diag_pace_t[3], diag_pace_t[2]),
+					 ktime_us_delta(diag_pace_t[4], diag_pace_t[3]),
+					 ktime_us_delta(diag_pace_t[5], diag_pace_t[4]),
+					 ktime_us_delta(diag_pace_t[6], diag_pace_t[5]),
+					 ktime_us_delta(diag_pace_t[7], diag_pace_t[6]),
+					 ktime_us_delta(diag_pace_t[8], diag_pace_t[7]),
+					 ktime_us_delta(diag_pace_t[9], diag_pace_t[8]),
+					 ktime_us_delta(diag_pace_t[10], diag_pace_t[9]));
+		}
 	}
 
 	xfer->tx_done += length;
