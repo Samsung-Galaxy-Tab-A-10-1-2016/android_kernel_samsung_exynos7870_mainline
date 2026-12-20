@@ -1430,64 +1430,72 @@ static void samsung_dsim_diag_dump(struct samsung_dsim *dsi, const char *tag)
 }
 
 /*
- * TEMP diagnostic (E1): everything outside the DSIM SFR window that decides
- * whether the DSIM can drain its SFR FIFOs: DSIM 0xb0..0xff (PHY timing),
- * CMU_DISPAUD (clock muxes/dividers/gates + their status), PMU MIPI PHY
- * control, DISP sysreg, DECON, and the rates of the DSIM clocks.
- * Read-only. Remove with the other GTAXL debug.
+ * TEMP diagnostic (E1): registers outside the DSIM SFR window that decide
+ * whether the DSIM can drain its SFR FIFOs. Read-only.
+ *
+ * Only registers that are KNOWN to be readable are touched: the offsets
+ * below are exactly the CMU_DISPAUD registers the clock driver saves and
+ * restores around suspend (dispaud_clk_regs[]), the PMU MIPI PHY control
+ * registers the PHY driver accesses, and the two DISP sysreg words. Reading
+ * unimplemented holes inside a CMU/PMU window raises a synchronous external
+ * abort (the first E1 build died on CMU_DISPAUD +0x104..0x10c). Remove with
+ * the other GTAXL debug.
  */
-static void samsung_dsim_diag_range(struct samsung_dsim *dsi, const char *tag,
-				    const char *name, void __iomem *base,
-				    unsigned int from, unsigned int to)
-{
-	unsigned int off;
+static const u16 diag_cmu_dispaud_offs[] = {
+	0x000, 0x0c0, 0x100, 0x1c0, 0x1c4, 0x200, 0x204, 0x210, 0x214, 0x218,
+	0x21c, 0x220, 0x224, 0x228, 0x22c, 0x400, 0x404, 0x408, 0x40c, 0x410,
+	0x810, 0x814, 0x81c, 0x820, 0x82c, 0x830, 0x834, 0x838, 0x83c, 0x840,
+};
 
-	for (off = from; off < to; off += 16)
-		dev_info(dsi->dev, "dsim ext [%s] %s +%04x: %08x %08x %08x %08x\n",
-			 tag, name, off,
-			 readl(base + off), readl(base + off + 4),
-			 readl(base + off + 8), readl(base + off + 12));
+static void samsung_dsim_diag_list(struct samsung_dsim *dsi, const char *tag,
+				   const char *name, void __iomem *base,
+				   const u16 *offs, unsigned int n)
+{
+	unsigned int i;
+
+	for (i = 0; i < n; i++)
+		dev_info(dsi->dev, "dsim ext [%s] %s +%04x: %08x\n",
+			 tag, name, offs[i], readl(base + offs[i]));
 }
 
 static void samsung_dsim_diag_dump_ext(struct samsung_dsim *dsi, const char *tag)
 {
+	static const u16 pmu_offs[] = { 0x70c, 0x714 };
+	static const u16 sys_offs[] = { 0x00, 0x0c };
 	const struct samsung_dsim_driver_data *dd = dsi->driver_data;
-	void __iomem *cmu, *pmu, *sys, *decon;
+	void __iomem *base;
 	unsigned int i;
 
 	for (i = 0; i < dd->num_clks; i++)
 		dev_info(dsi->dev, "dsim ext [%s] clk %s rate %lu\n", tag,
 			 dd->clk_data[i].id, clk_get_rate(dd->clk_data[i].clk));
 
-	samsung_dsim_diag_range(dsi, tag, "DSIM", dsi->reg_base, 0xb0, 0x100);
+	for (i = 0xb0; i < 0x100; i += 16)
+		dev_info(dsi->dev, "dsim ext [%s] DSIM +%02x: %08x %08x %08x %08x\n",
+			 tag, i,
+			 readl(dsi->reg_base + i), readl(dsi->reg_base + i + 4),
+			 readl(dsi->reg_base + i + 8), readl(dsi->reg_base + i + 12));
 
-	cmu = ioremap(0x148d0000, 0x1000);
-	if (cmu) {
-		samsung_dsim_diag_range(dsi, tag, "CMU_DISPAUD", cmu, 0x100, 0x110);
-		samsung_dsim_diag_range(dsi, tag, "CMU_DISPAUD", cmu, 0x200, 0x240);
-		samsung_dsim_diag_range(dsi, tag, "CMU_DISPAUD", cmu, 0x400, 0x420);
-		samsung_dsim_diag_range(dsi, tag, "CMU_DISPAUD", cmu, 0x600, 0x640);
-		samsung_dsim_diag_range(dsi, tag, "CMU_DISPAUD", cmu, 0x800, 0x850);
-		iounmap(cmu);
+	base = ioremap(0x148d0000, 0x1000);
+	if (base) {
+		samsung_dsim_diag_list(dsi, tag, "CMU_DISPAUD", base,
+				       diag_cmu_dispaud_offs,
+				       ARRAY_SIZE(diag_cmu_dispaud_offs));
+		iounmap(base);
 	}
 
-	pmu = ioremap(0x10480000, 0x5000);
-	if (pmu) {
-		samsung_dsim_diag_range(dsi, tag, "PMU", pmu, 0x700, 0x720);
-		samsung_dsim_diag_range(dsi, tag, "PMU", pmu, 0x4180, 0x4190);
-		iounmap(pmu);
+	base = ioremap(0x10480000, 0x1000);
+	if (base) {
+		samsung_dsim_diag_list(dsi, tag, "PMU", base, pmu_offs,
+				       ARRAY_SIZE(pmu_offs));
+		iounmap(base);
 	}
 
-	sys = ioremap(0x148f1000, 0x40);
-	if (sys) {
-		samsung_dsim_diag_range(dsi, tag, "DISP_SYSREG", sys, 0x00, 0x30);
-		iounmap(sys);
-	}
-
-	decon = ioremap(0x14830000, 0x100);
-	if (decon) {
-		samsung_dsim_diag_range(dsi, tag, "DECON", decon, 0x00, 0x40);
-		iounmap(decon);
+	base = ioremap(0x148f1000, 0x10);
+	if (base) {
+		samsung_dsim_diag_list(dsi, tag, "DISP_SYSREG", base, sys_offs,
+				       ARRAY_SIZE(sys_offs));
+		iounmap(base);
 	}
 }
 
