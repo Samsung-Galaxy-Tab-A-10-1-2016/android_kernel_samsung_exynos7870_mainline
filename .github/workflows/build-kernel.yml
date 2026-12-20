@@ -3,6 +3,11 @@ name: Build gtaxl mainline kernel
 on:
   workflow_dispatch:
     inputs:
+      ref:
+        description: 'Git ref to build (branch or commit)'
+        required: false
+        default: 'lineage-24.0'
+        type: string
       defconfig:
         description: 'Defconfig to build'
         required: true
@@ -21,7 +26,7 @@ jobs:
       - name: Checkout kernel tree
         uses: actions/checkout@v4
         with:
-          ref: lineage-24.0
+          ref: ${{ inputs.ref || 'lineage-24.0' }}
 
       - name: Install build dependencies
         run: |
