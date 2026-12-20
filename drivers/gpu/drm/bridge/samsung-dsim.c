@@ -1431,10 +1431,17 @@ static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 				    samsung_dsim_read(dsi, DSIM_PLLCTRL_REG));
 
 		/* Stock recovery: pulse INIT_SFR (FIFOCTRL bit 1) so one stuck
-		 * header does not block every following command. */
+		 * header does not block every following command. The stock driver
+		 * (dsim_drv.c dsim_wait_for_cmd_fifo_empty) does the same and then
+		 * PROCEEDS with the transfer. Returning an error here would make
+		 * send_to_fifo() bail out before writing the packet header, leaving
+		 * the transfer stuck until its timeout. Pulse INIT_SFR, give the
+		 * block a short moment, and report success so the packet is written. */
 		fc = samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG);
 		samsung_dsim_write(dsi, DSIM_FIFOCTRL_REG, fc & ~BIT(1));
 		samsung_dsim_write(dsi, DSIM_FIFOCTRL_REG, fc | BIT(1));
+		udelay(10);
+		return 0;
 	}
 	return ret;
 }
