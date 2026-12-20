@@ -191,8 +191,11 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	fmt = *(u32 *)&cfg[44];
 	exynos_fb_fmt_to_pos(fmt, &rpos, &gpos, &bpos);
 
-	/* CPU reads of a buffer the GPU just wrote must be bracketed. */
-	dma_buf_begin_cpu_access(dmabuf, DMA_FROM_DEVICE);
+	/* Note: dma_buf_begin/end_cpu_access() are deliberately NOT used here.
+	 * On this kernel the system-heap begin_cpu_access crashes with a data abort
+	 * (dcache_inval_poc_nosync) when we import via dma_buf_attach(info->dev).
+	 * The dma_buf was mapped with dma_buf_map_attachment(DMA_BIDIRECTIONAL),
+	 * which already gives a coherent CPU mapping via sg_virt(). */
 	copy = min_t(size_t, (size_t)w * h * 4, info->screen_size);
 	for_each_sgtable_sg(sgt, sg, i) {
 		size_t n;
@@ -205,7 +208,6 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 				       rpos, gpos, bpos);
 		off += n;
 	}
-	dma_buf_end_cpu_access(dmabuf, DMA_FROM_DEVICE);
 
 	{
 		static int copied_dbg;
