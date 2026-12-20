@@ -1410,6 +1410,21 @@ static void samsung_dsim_force_bta(struct samsung_dsim *dsi)
 #define DSIM7870_PL_FULL	BIT(9)
 #define DSIM7870_PH_EMPTY	BIT(10)
 
+/* TEMP diagnostic: dump the whole DSIM SFR window, 4 registers per line */
+static void samsung_dsim_diag_dump(struct samsung_dsim *dsi, const char *tag)
+{
+	unsigned int off;
+
+	dev_info(dsi->dev, "dsim regs [%s] state %#x mode_flags %#lx pkts %u t+%ums\n",
+		 tag, dsi->state, (unsigned long)dsi->mode_flags, dsi->diag_pkts,
+		 jiffies_to_msecs(jiffies - dsi->diag_init_jiffies));
+	for (off = 0; off < 0xb0; off += 16)
+		dev_info(dsi->dev, "dsim regs [%s] +%02x: %08x %08x %08x %08x\n",
+			 tag, off,
+			 readl(dsi->reg_base + off), readl(dsi->reg_base + off + 4),
+			 readl(dsi->reg_base + off + 8), readl(dsi->reg_base + off + 12));
+}
+
 static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 {
 	u32 reg;
@@ -1429,6 +1444,11 @@ static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 				    samsung_dsim_read(dsi, DSIM_LINK_STATUS_REG),
 				    samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG),
 				    samsung_dsim_read(dsi, DSIM_PLLCTRL_REG));
+
+		if (!dsi->diag_dumped) {
+			dsi->diag_dumped = true;
+			samsung_dsim_diag_dump(dsi, "first-fifo-timeout");
+		}
 
 		/* Stock recovery: pulse INIT_SFR (FIFOCTRL bit 1) so one stuck
 		 * header does not block every following command. The stock driver
@@ -1465,6 +1485,9 @@ static void samsung_dsim_send_to_fifo(struct samsung_dsim *dsi,
 
 	if (driver_data->fifoctrl_exynos7870) {
 		static unsigned int n;
+
+		if (first)
+			dsi->diag_pkts++;
 
 		/* TEMP diagnostic: state before the first packets of a burst */
 		if (first && (n++ < 4 || !(n % 64)))
@@ -1845,6 +1868,13 @@ static int samsung_dsim_init(struct samsung_dsim *dsi)
 			 samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG),
 			 dsi->hs_clock);
 
+	if (driver_data->fifoctrl_exynos7870) {
+		dsi->diag_init_jiffies = jiffies;
+		dsi->diag_pkts = 0;
+		dsi->diag_dumped = false;
+		samsung_dsim_diag_dump(dsi, "init-done");
+	}
+
 	dsi->state |= DSIM_STATE_INITIALIZED;
 
 	return 0;
@@ -1882,6 +1912,11 @@ static void samsung_dsim_atomic_enable(struct drm_bridge *bridge,
 				       struct drm_atomic_state *state)
 {
 	struct samsung_dsim *dsi = bridge_to_dsi(bridge);
+
+	if (dsi->driver_data->fifoctrl_exynos7870)
+		dev_info(dsi->dev, "dsim atomic_enable (video on): pkts %u t+%ums\n",
+			 dsi->diag_pkts,
+			 jiffies_to_msecs(jiffies - dsi->diag_init_jiffies));
 
 	if (samsung_dsim_late_hs_clock(dsi))
 		samsung_dsim_request_hs_clock(dsi);

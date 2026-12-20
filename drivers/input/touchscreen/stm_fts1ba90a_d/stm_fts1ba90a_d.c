@@ -96,6 +96,9 @@ static int d_fts_system_reset(struct i2c_client *client)
 	for (i = 0; i < 50; i++) {
 		ret = d_fts_read_reg(client, &reg, 1, ev, sizeof(ev));
 		/* eid=1 status event, stype=2 information, id 0 = ready */
+		if (i < 3 || i == 49)
+			dev_info(&client->dev, "ready poll %d: ret %d ev %8ph\n",
+				 i, ret, ev);
 		if (!ret && ((ev[0] >> 2) & 0xf) == 2 && ev[1] == 0x00)
 			return 0;
 		msleep(20);
@@ -109,16 +112,18 @@ static int d_fts_power_ctrl(struct d_fts_data *ts, bool on)
 	int ret = 0;
 
 	if (on) {
-		if (ts->vdd) {
-			ret = regulator_enable(ts->vdd);
+		/* stock fts_power_ctrl order: avdd, 1 ms, dvdd, settle */
+		if (ts->avdd) {
+			ret = regulator_enable(ts->avdd);
 			if (ret)
 				return ret;
 		}
-		if (ts->avdd) {
-			ret = regulator_enable(ts->avdd);
+		usleep_range(1000, 2000);
+		if (ts->vdd) {
+			ret = regulator_enable(ts->vdd);
 			if (ret) {
-				if (ts->vdd)
-					regulator_disable(ts->vdd);
+				if (ts->avdd)
+					regulator_disable(ts->avdd);
 				return ret;
 			}
 		}
@@ -236,7 +241,7 @@ static int d_fts_probe(struct i2c_client *client)
 	u8 cmd = D_FTS_READ_DEVICE_ID;
 	u8 id[8] = { 0 };
 	u32 coords[2] = { 1200, 1920 };
-	int ret;
+	int ret, i;
 
 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C))
 		return -ENODEV;
@@ -267,9 +272,19 @@ static int d_fts_probe(struct i2c_client *client)
 	if (ret)
 		return ret;
 
-	ret = d_fts_system_reset(client);
-	if (ret)
-		dev_warn(dev, "no controller ready event after reset: %d\n", ret);
+	for (i = 0; i < 3; i++) {
+		ret = d_fts_system_reset(client);
+		if (!ret)
+			break;
+		dev_warn(dev, "no controller ready event after reset (try %d): %d\n",
+			 i, ret);
+		/* stock fts_init(): power cycle the IC and try again */
+		d_fts_power_ctrl(ts, false);
+		msleep(20);
+		ret = d_fts_power_ctrl(ts, true);
+		if (ret)
+			return ret;
+	}
 
 	/* ID bytes are at offsets 2 and 3 of the 5 byte answer (stock). */
 	ret = d_fts_read_reg(client, &cmd, 1, id, 5);
