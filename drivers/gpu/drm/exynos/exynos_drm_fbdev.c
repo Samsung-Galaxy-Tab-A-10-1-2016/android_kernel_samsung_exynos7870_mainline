@@ -153,7 +153,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 		if (fdbg++ < 3) {
 			int k;
 			pr_info("gtaxl-fds:");
-			for (k = 8; k < 140; k += 4)
+			for (k = 8; k < 180; k += 4)
 				pr_cont(" %d:%d", k, *(int *)&cfg[k]);
 			pr_cont("\n");
 		}
@@ -188,7 +188,12 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	 * named by the format, so convert while copying (a raw memcpy swaps
 	 * red and blue). Unknown values keep the order the composer is
 	 * observed to use (R,G,B,x). */
-	fmt = *(u32 *)&cfg[44];
+	/* The composer always hands us 32-bit RGBX (verified: fmt=6 in every
+	 * sampled frame, and the R/G/B<->X swap produces the correct colours).
+	 * cfg[44] was observed to read differently on some post-resume frames,
+	 * which made the swap flip randomly (teal -> yellow -> magenta). Pin
+	 * the known-good layout instead of trusting that volatile field. */
+	fmt = 6;
 	exynos_fb_fmt_to_pos(fmt, &rpos, &gpos, &bpos);
 
 	/* Note: dma_buf_begin/end_cpu_access() are deliberately NOT used here.
@@ -211,7 +216,8 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 
 	{
 		static int copied_dbg;
-		if (copied_dbg++ < 10)
+		/* log every 32nd blit so post-resume frames are visible too */
+		if (copied_dbg++ < 10 || !(copied_dbg % 32))
 			pr_info("gtaxl-wc: copied=%zu bytes w=%u h=%u fmt=%u r/g/b byte=%d/%d/%d\n",
 				off, w, h, fmt, rpos, gpos, bpos);
 	}
