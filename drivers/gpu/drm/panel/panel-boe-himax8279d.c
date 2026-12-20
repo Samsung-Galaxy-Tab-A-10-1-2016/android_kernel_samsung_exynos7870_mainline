@@ -50,6 +50,7 @@ struct panel_info {
 	struct gpio_desc *reset_gpio;	/* optional: gtaxl wires RESET separately */
 	struct regulator *vdd;		/* optional: gtaxl LCD_1P8 */
 	bool init_in_prepare;		/* gtaxl: DSI host first, init before video */
+	bool initialized;		/* gtaxl: DCS init only once; skip on resume */
 };
 
 static inline struct panel_info *to_panel_info(struct drm_panel *panel)
@@ -179,6 +180,20 @@ static int boe_panel_prepare(struct drm_panel *panel)
 		return 0;
 
 send_init:
+	/* On resume the panel keeps its register state (no power loss) except the
+	 * DSI link. Re-sending the full ~283-command init burst right after resume
+	 * overruns the tiny SFR FIFOs and the commands stall ~50ms each, leaving
+	 * the panel half-configured (wrong colours / torn image). Stock sends the
+	 * init only at first power-on; on later prepares just restore basic state. */
+	if (pinfo->initialized) {
+		err = mipi_dsi_dcs_exit_sleep_mode(pinfo->link);
+		if (err < 0)
+			dev_warn(panel->dev, "resume: failed to exit sleep mode: %d\n", err);
+		usleep_range(120000, 121000);
+		return 0;
+	}
+	pinfo->initialized = true;
+
 	/*
 	 * prepare_prev_first is set in panel_add(): the DSI host bridge is
 	 * pre-enabled (DSIM_STATE_ENABLED, clocks/PHY up) before this runs, so
