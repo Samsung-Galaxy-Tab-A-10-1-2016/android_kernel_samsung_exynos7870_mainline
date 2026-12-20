@@ -1961,6 +1961,29 @@ static int samsung_dsim_init(struct samsung_dsim *dsi)
 	samsung_dsim_set_phy_ctrl(dsi);
 	samsung_dsim_init_link(dsi);
 
+	/*
+	 * Exynos7870: the software reset (and the display power domain cycle
+	 * over suspend) puts ESCMODE back to its reset value, i.e. CMD_LPDT_LP
+	 * cleared, while dsi->state keeps DSIM_STATE_CMD_LPM from the previous
+	 * session. send_to_fifo() only reprograms the bit when the requested
+	 * mode differs from dsi->state, so after resume the panel init commands
+	 * (MIPI_DSI_MSG_USE_LPM) went out without LP command mode and every one
+	 * of them ran into the 50 ms FIFO timeout. Take the state from the
+	 * hardware instead of assuming it.
+	 */
+	if (driver_data->fifoctrl_exynos7870) {
+		u32 esc = samsung_dsim_read(dsi, DSIM_ESCMODE_REG);
+
+		if (esc & DSIM_CMD_LPDT_LP)
+			dsi->state |= DSIM_STATE_CMD_LPM;
+		else
+			dsi->state &= ~DSIM_STATE_CMD_LPM;
+
+		dev_info(dsi->dev,
+			 "dsim init: CMD_LPM synced from HW (ESC %08x state %#x)\n",
+			 esc, dsi->state);
+	}
+
 	if (samsung_dsim_late_hs_clock(dsi))
 		samsung_dsim_set_display_mode(dsi);
 
