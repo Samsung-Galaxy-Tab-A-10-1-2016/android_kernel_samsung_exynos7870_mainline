@@ -91,6 +91,16 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	fd = *(int *)&cfg[16];
 	if (fd < 0)
 		return 0;
+	{
+		static int fdbg;
+		if (fdbg++ < 3) {
+			int k;
+			pr_info("gtaxl-fds:");
+			for (k = 8; k < 140; k += 4)
+				pr_cont(" %d:%d", k, *(int *)&cfg[k]);
+			pr_cont("\n");
+		}
+	}
 
 	dmabuf = dma_buf_get(fd);
 	if (IS_ERR(dmabuf))
