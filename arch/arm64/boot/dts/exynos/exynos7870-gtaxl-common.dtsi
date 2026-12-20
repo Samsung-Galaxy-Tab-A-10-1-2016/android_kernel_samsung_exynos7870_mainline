@@ -389,7 +389,7 @@
 	status = "okay";
 
 	touchscreen@49 {
-		compatible = "stm,fts_touch";
+		compatible = "st,stmfts";
 		reg = <0x49>;
 		vdd-supply = <&tsp_dvdd>;
 		avdd-supply = <&tsp_avdd>;
