@@ -176,9 +176,10 @@
 	vddcore-supply = <&vdd_buck1>;
 	vddio-supply = <&vdd_ldo27>;
 
-	/* Stock PMS <3 226 1> from a 24MHz oscillator; providing the PLL
-	 * reference frequency avoids the -ENOENT from clk_get("sclk_mipi"). */
-	samsung,pll-clock-frequency = <24000000>;
+	/* Stock PMS <3 226 1> is computed for a 26MHz reference (dsim_reg_7870.c
+	 * uses fin = 26); providing the PLL reference frequency avoids the
+	 * -ENOENT from clk_get("sclk_mipi"). */
+	samsung,pll-clock-frequency = <26000000>;
 	samsung,burst-clock-frequency = <980000000>;
 	samsung,esc-clock-frequency = <16000000>;
 
