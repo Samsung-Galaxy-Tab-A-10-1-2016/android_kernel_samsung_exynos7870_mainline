@@ -1195,6 +1195,14 @@ static int samsung_dsim_init_link(struct samsung_dsim *dsi)
 	samsung_dsim_enable_lane(dsi, lanes_mask);
 
 	/*
+	 * Exynos7870 (H5): give the D-PHY a moment to see the freshly enabled
+	 * lanes before the stop-state poll below (timing experiment, no stock
+	 * reference for the exact delay).
+	 */
+	if (driver_data->fifoctrl_exynos7870)
+		udelay(300);
+
+	/*
 	 * Check clock and data lane state are stop state. After the DPHY was
 	 * powered off the lanes need some time to reach stop state, so poll by
 	 * time (the old 100 back-to-back reads finished within microseconds).
@@ -1207,8 +1215,13 @@ static int samsung_dsim_init_link(struct samsung_dsim *dsi)
 			reg = samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG);
 
 		/* Same exit condition as before: clock lane stop / HS ready */
-		if (reg & (DSIM_STOP_STATE_CLK | DSIM_TX_READY_HS_CLK))
-			break;
+		if (reg & (DSIM_STOP_STATE_CLK | DSIM_TX_READY_HS_CLK)) {
+			/* Exynos7870: all enabled data lanes must be in stop state too */
+			if (!driver_data->fifoctrl_exynos7870 ||
+			    (reg & DSIM_STOP_STATE_DAT(lanes_mask)) ==
+			    DSIM_STOP_STATE_DAT(lanes_mask))
+				break;
+		}
 
 		if (timeout-- == 0) {
 			dev_err(dsi->dev,
