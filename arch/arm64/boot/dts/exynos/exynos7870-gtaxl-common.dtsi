@@ -182,6 +182,11 @@
 	samsung,burst-clock-frequency = <980000000>;
 	samsung,esc-clock-frequency = <16000000>;
 
+	/* Stock DSIM_M_PLL_CTRL1[0]/CTRL2 and DSIM_PHYCTRL_VREG (dsim_reg_7870.c). */
+	samsung,mpll-ctrl1 = <0x40000000>;
+	samsung,mpll-ctrl2 = <0x0>;
+	samsung,phy-vreg;
+
 	status = "okay";
 
 	panel@0 {

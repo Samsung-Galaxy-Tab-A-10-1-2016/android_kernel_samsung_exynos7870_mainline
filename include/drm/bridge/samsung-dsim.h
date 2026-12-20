@@ -124,6 +124,11 @@ struct samsung_dsim {
 
 	bool swap_dn_dp_clk;
 	bool swap_dn_dp_data;
+	/* Exynos7870 quirks, enabled by gtaxl-only DT properties */
+	bool has_mpll_ctrl;
+	u32 mpll_ctrl1;
+	u32 mpll_ctrl2;
+	bool phy_vreg;
 	int state;
 	struct drm_property *brightness;
 	struct completion completed;

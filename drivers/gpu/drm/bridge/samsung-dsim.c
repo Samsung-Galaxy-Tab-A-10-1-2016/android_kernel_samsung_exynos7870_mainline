@@ -802,6 +802,10 @@ static unsigned long samsung_dsim_pll_find_pms(struct samsung_dsim *dsi,
 	return best_freq;
 }
 
+#define DSIM7870_PLL_CTRL1	0x98
+#define DSIM7870_PLL_CTRL2	0x9c
+#define DSIM7870_PHYCTRL_VREG	BIT(26)
+
 static unsigned long samsung_dsim_set_pll(struct samsung_dsim *dsi,
 					  unsigned long freq)
 {
@@ -840,6 +844,11 @@ static unsigned long samsung_dsim_set_pll(struct samsung_dsim *dsi,
 
 	writel(driver_data->reg_values[PLL_TIMER],
 	       dsi->reg_base + driver_data->plltmr_reg);
+
+	if (dsi->has_mpll_ctrl) {
+		writel(dsi->mpll_ctrl1, dsi->reg_base + DSIM7870_PLL_CTRL1);
+		writel(dsi->mpll_ctrl2, dsi->reg_base + DSIM7870_PLL_CTRL2);
+	}
 
 	reg = DSIM_PLL_EN | DSIM_PLL(p, driver_data->pll_p_offset)
 			  | DSIM_PLL(m, driver_data->pll_m_offset)
@@ -1010,6 +1019,8 @@ static void samsung_dsim_set_phy_ctrl(struct samsung_dsim *dsi)
 	/* B D-PHY: D-PHY Master & Slave Analog Block control */
 	reg = reg_values[PHYCTRL_ULPS_EXIT] | reg_values[PHYCTRL_VREG_LP] |
 		reg_values[PHYCTRL_SLEW_UP];
+	if (dsi->phy_vreg)
+		reg |= DSIM7870_PHYCTRL_VREG;
 
 	samsung_dsim_write(dsi, DSIM_PHYCTRL_REG, reg);
 
@@ -1076,6 +1087,11 @@ static void samsung_dsim_disable_clock(struct samsung_dsim *dsi)
 	reg = samsung_dsim_read(dsi, DSIM_PLLCTRL_REG);
 	reg &= ~DSIM_PLL_EN;
 	samsung_dsim_write(dsi, DSIM_PLLCTRL_REG, reg);
+
+	if (dsi->has_mpll_ctrl) {
+		writel(0, dsi->reg_base + DSIM7870_PLL_CTRL1);
+		writel(dsi->mpll_ctrl2, dsi->reg_base + DSIM7870_PLL_CTRL2);
+	}
 }
 
 static void samsung_dsim_enable_lane(struct samsung_dsim *dsi, u32 lane)
@@ -1177,22 +1193,30 @@ static int samsung_dsim_init_link(struct samsung_dsim *dsi)
 	lanes_mask = BIT(dsi->lanes) - 1;
 	samsung_dsim_enable_lane(dsi, lanes_mask);
 
-	/* Check clock and data lane state are stop state */
-	timeout = 100;
+	/*
+	 * Check clock and data lane state are stop state. After the DPHY was
+	 * powered off the lanes need some time to reach stop state, so poll by
+	 * time (the old 100 back-to-back reads finished within microseconds).
+	 */
+	timeout = 200;
 	do {
-		if (timeout-- == 0) {
-			dev_err(dsi->dev, "waiting for bus lanes timed out\n");
-			return -EFAULT;
-		}
-
 		if (driver_data->has_legacy_status_reg)
 			reg = samsung_dsim_read(dsi, DSIM_STATUS_REG);
 		else
 			reg = samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG);
-		if ((reg & DSIM_STOP_STATE_DAT(lanes_mask))
-		    != DSIM_STOP_STATE_DAT(lanes_mask))
-			continue;
-	} while (!(reg & (DSIM_STOP_STATE_CLK | DSIM_TX_READY_HS_CLK)));
+
+		/* Same exit condition as before: clock lane stop / HS ready */
+		if (reg & (DSIM_STOP_STATE_CLK | DSIM_TX_READY_HS_CLK))
+			break;
+
+		if (timeout-- == 0) {
+			dev_err(dsi->dev,
+				"waiting for bus lanes timed out (DPHY %08x)\n",
+				reg);
+			return -EFAULT;
+		}
+		usleep_range(500, 1000);
+	} while (1);
 
 	reg = samsung_dsim_read(dsi, DSIM_ESCMODE_REG);
 	reg &= ~DSIM_STOP_STATE_CNT_MASK;
@@ -1396,9 +1420,22 @@ static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 				!(need_pl && (reg & DSIM7870_PL_FULL)),
 				5, 50 * USEC_PER_MSEC, false, dsi,
 				DSIM_FIFOCTRL_REG);
-	if (ret)
-		dev_err(dsi->dev, "SFR FIFO did not drain (FIFOCTRL %08x)\n",
-			reg);
+	if (ret) {
+		u32 fc;
+
+		dev_err_ratelimited(dsi->dev,
+				    "SFR FIFO did not drain (FIFOCTRL %08x LINK %08x DPHY %08x PLLCTRL %08x)\n",
+				    reg,
+				    samsung_dsim_read(dsi, DSIM_LINK_STATUS_REG),
+				    samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG),
+				    samsung_dsim_read(dsi, DSIM_PLLCTRL_REG));
+
+		/* Stock recovery: pulse INIT_SFR (FIFOCTRL bit 1) so one stuck
+		 * header does not block every following command. */
+		fc = samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG);
+		samsung_dsim_write(dsi, DSIM_FIFOCTRL_REG, fc & ~BIT(1));
+		samsung_dsim_write(dsi, DSIM_FIFOCTRL_REG, fc | BIT(1));
+	}
 	return ret;
 }
 
@@ -1787,6 +1824,19 @@ static int samsung_dsim_init(struct samsung_dsim *dsi)
 
 	if (samsung_dsim_late_hs_clock(dsi))
 		samsung_dsim_set_display_mode(dsi);
+
+	/* TEMP diagnostic (remove with the other GTAXL debug) */
+	if (driver_data->fifoctrl_exynos7870)
+		dev_info(dsi->dev,
+			 "dsim init: PLLCTRL %08x CTRL1 %08x CTRL2 %08x PHYCTRL %08x CLK %08x LINK %08x DPHY %08x hs_clock %u\n",
+			 samsung_dsim_read(dsi, DSIM_PLLCTRL_REG),
+			 readl(dsi->reg_base + DSIM7870_PLL_CTRL1),
+			 readl(dsi->reg_base + DSIM7870_PLL_CTRL2),
+			 samsung_dsim_read(dsi, DSIM_PHYCTRL_REG),
+			 samsung_dsim_read(dsi, DSIM_CLKCTRL_REG),
+			 samsung_dsim_read(dsi, DSIM_LINK_STATUS_REG),
+			 samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG),
+			 dsi->hs_clock);
 
 	dsi->state |= DSIM_STATE_INITIALIZED;
 
@@ -2245,6 +2295,18 @@ static int samsung_dsim_parse_dt(struct samsung_dsim *dsi)
 				       &dsi->esc_clk_rate, 0);
 	if (ret < 0)
 		return ret;
+
+	/*
+	 * Exynos7870 DPHY analog PLL tuning (stock dsim_reg_set_m_pll_ctrl1/2,
+	 * DSIM_PLL_CTRL1/2 at 0x98/0x9c). The bootloader programs them for its
+	 * splash, but they are lost when the display block is power cycled in
+	 * system suspend, so the PLL has to be configured here.
+	 */
+	if (!of_property_read_u32(node, "samsung,mpll-ctrl1", &dsi->mpll_ctrl1)) {
+		dsi->has_mpll_ctrl = true;
+		of_property_read_u32(node, "samsung,mpll-ctrl2", &dsi->mpll_ctrl2);
+	}
+	dsi->phy_vreg = of_property_read_bool(node, "samsung,phy-vreg");
 
 	endpoint = of_graph_get_endpoint_by_regs(node, 1, -1);
 	nr_lanes = of_property_count_u32_elems(endpoint, "data-lanes");
