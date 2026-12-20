@@ -2504,13 +2504,6 @@ static int samsung_dsim_suspend(struct device *dev)
 	if (dsi->state & DSIM_STATE_INITIALIZED) {
 		dsi->state &= ~DSIM_STATE_INITIALIZED;
 
-		/* Keep ESCMODE CMD_LPDT_LP in sync with the software state BEFORE
-		 * gating the clock. Otherwise the register write is lost and after
-		 * resume send_to_fifo() computes NEQV() from a stale state, leaving
-		 * every DCS command in slow LP mode (~50ms each). */
-		if (dsi->state & DSIM_STATE_CMD_LPM)
-			samsung_dsim_set_cmd_lpm(dsi, false);
-
 		samsung_dsim_disable_clock(dsi);
 
 		samsung_dsim_disable_irq(dsi);
