@@ -1579,21 +1579,19 @@ static void samsung_dsim_send_to_fifo(struct samsung_dsim *dsi,
 		length = DSI_TX_FIFO_SIZE;
 
 	if (driver_data->fifoctrl_exynos7870) {
-		static unsigned int n;
-
 		if (first)
 			dsi->diag_pkts++;
 
-		/* TEMP diagnostic: state before the first packets of a burst */
-		if (first && (n++ < 4 || !(n % 64)))
-			dev_info(dev, "dsim tx #%u: LINK %08x DPHY %08x CLK %08x CFG %08x FIFO %08x INT %08x\n",
-				 n,
-				 samsung_dsim_read(dsi, DSIM_LINK_STATUS_REG),
-				 samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG),
-				 samsung_dsim_read(dsi, DSIM_CLKCTRL_REG),
-				 samsung_dsim_read(dsi, DSIM_CONFIG_REG),
+		/* TEMP diagnostic (E2): first 4 packets after EVERY init */
+		if (first && dsi->diag_pkts <= 4)
+			dev_info(dev, "dsim pkt%u pre: hdr %4ph plen %zu flags %#x state %#x FIFO %08x INT %08x DPHY %08x LINK %08x ESC %08x\n",
+				 dsi->diag_pkts, pkt->header, pkt->payload_length,
+				 xfer->flags, dsi->state,
 				 samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG),
-				 samsung_dsim_read(dsi, DSIM_INTSRC_REG));
+				 samsung_dsim_read(dsi, DSIM_INTSRC_REG),
+				 samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG),
+				 samsung_dsim_read(dsi, DSIM_LINK_STATUS_REG),
+				 samsung_dsim_read(dsi, DSIM_ESCMODE_REG));
 		if (samsung_dsim_7870_wait_fifo(dsi, length > 0))
 			return;
 	}
@@ -1641,6 +1639,22 @@ static void samsung_dsim_send_to_fifo(struct samsung_dsim *dsi,
 	}
 
 	samsung_dsim_write(dsi, DSIM_PKTHDR_REG, reg);
+
+	/* TEMP diagnostic (E2): does the header drain after the write? */
+	if (driver_data->fifoctrl_exynos7870 && dsi->diag_pkts <= 4) {
+		u32 f0, i0, f1, f2;
+
+		f0 = samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG);
+		udelay(200);
+		f1 = samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG);
+		usleep_range(5000, 6000);
+		f2 = samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG);
+		i0 = samsung_dsim_read(dsi, DSIM_INTSRC_REG);
+		dev_info(dev, "dsim pkt%u post: FIFO now %08x +200us %08x +5ms %08x INT %08x ESC %08x DPHY %08x\n",
+			 dsi->diag_pkts, f0, f1, f2, i0,
+			 samsung_dsim_read(dsi, DSIM_ESCMODE_REG),
+			 samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG));
+	}
 
 	if (xfer->flags & MIPI_DSI_MSG_REQ_ACK)
 		samsung_dsim_force_bta(dsi);
