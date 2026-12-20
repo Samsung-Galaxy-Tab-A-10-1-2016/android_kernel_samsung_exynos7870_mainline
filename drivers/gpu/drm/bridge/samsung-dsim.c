@@ -1430,6 +1430,14 @@ static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 	u32 reg;
 	int ret;
 
+	/* Stock clears the pending SFR PH FIFO-empty interrupt before each
+	 * transfer. After resume a stale SFR_HEADER_EMPTY / PLL_STABLE stays set
+	 * in INTSRC, the IRQ handler sees no fresh event, and every command
+	 * falls through to the 50ms FIFO timeout. Writing 1 clears W1C bits. */
+	samsung_dsim_write(dsi, DSIM_INTSRC_REG,
+			   DSIM_INT_SFR_HDR_FIFO_EMPTY | DSIM_INT_SFR_FIFO_EMPTY |
+			   DSIM_INT_PLL_STABLE);
+
 	ret = read_poll_timeout(samsung_dsim_read, reg,
 				(reg & DSIM7870_PH_EMPTY) &&
 				!(need_pl && (reg & DSIM7870_PL_FULL)),
