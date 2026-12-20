@@ -126,6 +126,19 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 		off += sg->length;
 	}
 
+	{
+		static int copied_dbg;
+		if (copied_dbg++ < 10)
+			pr_info("gtaxl-wc: copied=%zu bytes dst=0x%px w=%u h=%u sgl=%d\n",
+				off, info->screen_buffer, w, h, sgt->nents);
+	}
+	/* Make the DRM client re-commit so the DECON plane scans the buffer we
+	 * just filled (fbcon may otherwise own the plane with its own FB). */
+	{
+		struct drm_fb_helper *helper = info->par;
+		if (helper)
+			drm_client_modeset_commit_locked(&helper->client);
+	}
 	dma_buf_unmap_attachment(attach, sgt, DMA_BIDIRECTIONAL);
 out_attach:
 	dma_buf_detach(dmabuf, attach);
