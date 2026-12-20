@@ -76,6 +76,35 @@ static int fts1ba90a_write_cmd(struct i2c_client *client, u8 cmd)
 	return fts1ba90a_write_reg(client, &cmd, 1);
 }
 
+/*
+ * The FTS1BA90A boots into a loader state after power-up. Like the stock
+ * driver (fts_systemreset + fts_wait_for_ready) issue the I2C system reset
+ * and wait for the "controller ready" status event before talking to it;
+ * until then every register read returns zeros.
+ */
+static int fts1ba90a_system_reset(struct i2c_client *client)
+{
+	u8 rst[6] = { 0xFA, 0x20, 0x00, 0x00, 0x24, 0x81 };
+	u8 reg = FTS_READ_ONE_EVENT;
+	u8 ev[8];
+	int i, ret;
+
+	ret = fts1ba90a_write_reg(client, rst, sizeof(rst));
+	if (ret)
+		return ret;
+	msleep(10);
+
+	for (i = 0; i < 50; i++) {
+		ret = fts1ba90a_read_reg(client, &reg, 1, ev, sizeof(ev));
+		/* eid=1 status event, stype=2 information, id 0 = ready */
+		if (!ret && ((ev[0] >> 2) & 0xf) == 2 && ev[1] == 0x00)
+			return 0;
+		msleep(20);
+	}
+
+	return -ETIMEDOUT;
+}
+
 static int fts1ba90a_power_ctrl(struct fts1ba90a_data *ts, bool on)
 {
 	int ret = 0;
@@ -239,14 +268,21 @@ static int fts1ba90a_probe(struct i2c_client *client)
 	if (ret)
 		return ret;
 
-	ret = fts1ba90a_read_reg(client, &cmd, 1, id, sizeof(id));
+	ret = fts1ba90a_system_reset(client);
+	if (ret)
+		dev_warn(dev, "no controller ready event after reset: %d\n", ret);
+
+	/* ID bytes are at offsets 2 and 3 of the 5 byte answer (stock). */
+	ret = fts1ba90a_read_reg(client, &cmd, 1, id, 5);
 	if (ret) {
 		dev_err(dev, "failed to read device ID: %d\n", ret);
 		goto err_power;
 	}
 
-	if (id[0] != FTS_ID0 || id[1] != FTS_ID1)
-		dev_warn(dev, "unexpected chip ID: %02x %02x\n", id[0], id[1]);
+	dev_info(dev, "chip ID: %02x %02x %02x %02x %02x\n",
+		 id[0], id[1], id[2], id[3], id[4]);
+	if (id[2] != FTS_ID0 || id[3] != FTS_ID1)
+		dev_warn(dev, "unexpected chip ID\n");
 
 	of_property_read_u32_array(dev->of_node, "stm,max_coords", coords, 2);
 	ts->max_x = coords[0];
@@ -336,6 +372,7 @@ static int fts1ba90a_resume(struct device *dev)
 	mutex_lock(&ts->lock);
 	ret = fts1ba90a_power_ctrl(ts, true);
 	if (!ret) {
+		fts1ba90a_system_reset(ts->client);
 		ret = fts1ba90a_write_cmd(ts->client, FTS_CMD_CLEAR_ALL_EVENT);
 		if (!ret)
 			ret = fts1ba90a_write_cmd(ts->client, FTS_CMD_SENSE_ON);
