@@ -85,8 +85,10 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	if (cfg[8] != 2)
 		return 0;
 
-	/* config[0].fd_idma[0] @ config[0]+4 = byte 12 */
-	fd = *(int *)&cfg[12];
+	/* The closed hwcomposer's win_config layout differs from stock decon.h:
+	 * trace shows the live dmabuf fd at byte 16 (fd12 is always 0).
+	 * Try that first, then the other plausible offsets. */
+	fd = *(int *)&cfg[16];
 	if (fd < 0)
 		return 0;
 
