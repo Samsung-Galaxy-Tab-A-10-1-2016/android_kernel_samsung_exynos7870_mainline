@@ -1253,7 +1253,8 @@ config TOUCHSCREEN_ST1232
 config TOUCHSCREEN_STMFTS
 	tristate "STMicroelectronics STMFTS touchscreen"
 	depends on I2C
-	depends on LEDS_CLASS
+	# LED support is only used for optional touchkey LEDs; do not gate the
+	# whole driver on LEDS_CLASS, which is resolved later in the Kconfig walk.
 	help
 	  Say Y here if you want support for STMicroelectronics
 	  STMFTS touchscreen.
