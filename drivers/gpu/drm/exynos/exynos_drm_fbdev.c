@@ -125,26 +125,27 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 		h = info->var.yres;
 	}
 
-	copy = min_t(size_t, w * h * 4, info->screen_size);
-	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
+	copy = min_t(size_t, (size_t)w * h * 4, info->screen_size);
+	for_each_sgtable_sg(sgt, sg, i) {
 		src = sg_virt(sg);
 		if (!src || off >= copy)
 			break;
-		if (copy + 0 > info->screen_size)
-			break;
-		memcpy(info->screen_buffer + off, src, min_t(size_t, sg->length, copy - off));
+		memcpy(info->screen_buffer + off, src,
+		       min_t(size_t, sg->length, copy - off));
 		off += sg->length;
 	}
 
 	{
 		static int copied_dbg;
 		if (copied_dbg++ < 10)
-			pr_info("gtaxl-wc: copied=%zu bytes dst=0x%px w=%u h=%u sgl=%d\n",
-				off, info->screen_buffer, w, h, sgt->nents);
+			pr_info("gtaxl-wc: copied=%zu bytes dst=0x%px w=%u h=%u "
+			       "nents=%d orig=%d dbsize=%zu\n",
+				off, info->screen_buffer, w, h, sgt->nents,
+			       sgt->orig_nents, dma_buf_size(dmabuf));
 	}
 	/* Make the DRM client re-commit so the DECON plane scans the buffer we
 	 * just filled (fbcon may otherwise own the plane with its own FB). */
-	{
+	if (off > 0) {
 		struct drm_fb_helper *helper = info->par;
 		if (helper)
 			drm_client_modeset_commit_locked(&helper->client);
