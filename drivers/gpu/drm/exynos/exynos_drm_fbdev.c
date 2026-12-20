@@ -141,7 +141,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 			pr_info("gtaxl-wc: copied=%zu bytes dst=0x%px w=%u h=%u "
 			       "nents=%d orig=%d dbsize=%zu\n",
 				off, info->screen_buffer, w, h, sgt->nents,
-			       sgt->orig_nents, dma_buf_size(dmabuf));
+			       sgt->orig_nents, dmabuf->size);
 	}
 	/* Make the DRM client re-commit so the DECON plane scans the buffer we
 	 * just filled (fbcon may otherwise own the plane with its own FB). */
