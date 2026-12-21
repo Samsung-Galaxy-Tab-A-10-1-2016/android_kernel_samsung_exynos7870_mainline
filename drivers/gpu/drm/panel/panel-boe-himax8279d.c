@@ -102,6 +102,14 @@ static int boe_panel_unprepare(struct drm_panel *panel)
 	struct panel_info *pinfo = to_panel_info(panel);
 	int err;
 
+	/* TEMP D14C experiment (gtaxl only): keep the panel powered across
+	 * suspend. Its DDI stops answering every DCS read after a full
+	 * power-off/on cycle (D14: 6x ret -110), while the framebuffer data
+	 * and DECON registers stay correct. Leaving VDD/reset alone may keep
+	 * the DDI state alive across the next prepare(). */
+	if (pinfo->reset_gpio)
+		return 0;
+
 	err = mipi_dsi_dcs_set_display_off(pinfo->link);
 	if (err < 0)
 		dev_err(panel->dev, "failed to set display off: %d\n", err);
