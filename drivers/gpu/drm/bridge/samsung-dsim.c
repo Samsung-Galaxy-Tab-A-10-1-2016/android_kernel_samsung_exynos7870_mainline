@@ -1561,10 +1561,19 @@ static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 			   DSIM_INT_SFR_HDR_FIFO_EMPTY | DSIM_INT_SFR_FIFO_EMPTY |
 			   DSIM_INT_PLL_STABLE);
 
+	/*
+	 * Exynos7870: at cold boot the header FIFO drains on the video frame
+	 * cadence (~16.7 ms at 60 Hz); measured packet-to-packet pacing is
+	 * ~16.7 ms. After suspend/resume no FRAME_DONE is produced and the
+	 * hardware never sets PH_EMPTY, so every panel init command fell through
+	 * to the 50 ms timeout and the 284 DCS commands took 14.4 s instead of
+	 * 4.9 s. Wait only one frame period before using the existing INIT_SFR
+	 * recovery pulse, so the post-resume command cadence matches cold boot.
+	 */
 	ret = read_poll_timeout(samsung_dsim_read, reg,
 				(reg & DSIM7870_PH_EMPTY) &&
 				!(need_pl && (reg & DSIM7870_PL_FULL)),
-				5, 50 * USEC_PER_MSEC, false, dsi,
+				5, 17 * USEC_PER_MSEC, false, dsi,
 				DSIM_FIFOCTRL_REG);
 	if (ret) {
 		u32 fc;
