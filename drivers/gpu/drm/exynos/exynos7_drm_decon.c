@@ -33,7 +33,6 @@
 #include "exynos_drm_plane.h"
 #include "regs-decon7.h"
 #include <linux/ktime.h>
-#include <linux/delay.h>
 #include <linux/workqueue.h>
 
 /*
@@ -128,12 +127,6 @@ struct decon_context {
 	struct device			*legacy_dev;
 	atomic64_t			vsync_ns;
 	struct work_struct		vsync_work;
-
-	/* TEMP diagnostic (D10): is DECON scanning after resume? */
-	struct delayed_work		diag_work;
-	bool				diag_init;
-	atomic_t			diag_irqs;
-	unsigned int			diag_n;
 };
 
 static ssize_t vsync_show(struct device *dev, struct device_attribute *attr,
@@ -823,32 +816,6 @@ static void decon_setup_content_firewall(struct decon_context *ctx)
 			res.a0);
 }
 
-static void decon_diag_work(struct work_struct *work)
-{
-	struct decon_context *ctx =
-		container_of(work, struct decon_context, diag_work.work);
-	u32 l0, l1, l2;
-
-	l0 = VIDCON1_LINECNT_GET(readl(ctx->regs + VIDCON1(0)));
-	usleep_range(1000, 1500);
-	l1 = VIDCON1_LINECNT_GET(readl(ctx->regs + VIDCON1(0)));
-	usleep_range(3000, 4000);
-	l2 = VIDCON1_LINECNT_GET(readl(ctx->regs + VIDCON1(0)));
-
-	dev_info(ctx->dev,
-		 "D10 #%u irqs %d linecnt %u %u %u VIDCON0 %08x VIDCON1 %08x VIDINTCON0 %08x VIDINTCON1 %08x VCLKCON %08x %08x %08x clk p %lu a %lu e %lu v %lu\n",
-		 ctx->diag_n, atomic_read(&ctx->diag_irqs), l0, l1, l2,
-		 readl(ctx->regs + VIDCON0), readl(ctx->regs + VIDCON1(0)),
-		 readl(ctx->regs + VIDINTCON0), readl(ctx->regs + VIDINTCON1),
-		 readl(ctx->regs + VCLKCON0), readl(ctx->regs + VCLKCON1),
-		 readl(ctx->regs + VCLKCON2),
-		 clk_get_rate(ctx->pclk), clk_get_rate(ctx->aclk),
-		 clk_get_rate(ctx->eclk), clk_get_rate(ctx->vclk));
-
-	if (ctx->diag_n++ < 6)
-		schedule_delayed_work(&ctx->diag_work, msecs_to_jiffies(1000));
-}
-
 static void decon_atomic_enable(struct exynos_drm_crtc *crtc)
 {
 	struct decon_context *ctx = crtc->ctx;
@@ -877,24 +844,12 @@ static void decon_atomic_enable(struct exynos_drm_crtc *crtc)
 		decon_enable_vblank(ctx->crtc);
 
 	decon_commit(ctx->crtc);
-
-	/* TEMP diagnostic (D10) */
-	if (!ctx->diag_init) {
-		INIT_DELAYED_WORK(&ctx->diag_work, decon_diag_work);
-		ctx->diag_init = true;
-	}
-	ctx->diag_n = 0;
-	atomic_set(&ctx->diag_irqs, 0);
-	schedule_delayed_work(&ctx->diag_work, msecs_to_jiffies(6000));
 }
 
 static void decon_atomic_disable(struct exynos_drm_crtc *crtc)
 {
 	struct decon_context *ctx = crtc->ctx;
 	int i;
-
-	if (ctx->diag_init)
-		cancel_delayed_work_sync(&ctx->diag_work);
 
 	/* TEMP diagnostic (D5): is DECON disabled on screen-off/suspend? */
 	dev_info(ctx->dev, "D5 decon atomic_disable jiffies %lu\n", jiffies);
@@ -938,7 +893,6 @@ static irqreturn_t decon_irq_handler(int irq, void *dev_id)
 		return IRQ_NONE;
 
 	writel(val, ctx->regs + VIDINTCON1);
-	atomic_inc(&ctx->diag_irqs);
 
 	vblank_bit = ctx->i80_if ? VIDINTCON1_INT_I80 : VIDINTCON1_INT_FRAME;
 	if (!(val & vblank_bit))
