@@ -199,15 +199,6 @@ send_init:
 		goto poweroff;
 	}
 
-	/* TEMP diagnostic (D9): did the DCS init actually reach the panel? */
-	{
-		u8 pm = 0;
-		ssize_t rd = mipi_dsi_dcs_read(pinfo->link, MIPI_DCS_GET_POWER_MODE,
-					      &pm, 1);
-		dev_info(panel->dev, "D9 panel readback power_mode=%02x ret=%zd\n",
-			 pm, rd);
-	}
-
 	/* T6: 120ms - 121ms */
 	usleep_range(120000, 121000);
 
