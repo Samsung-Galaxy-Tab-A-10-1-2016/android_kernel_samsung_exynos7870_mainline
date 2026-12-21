@@ -50,7 +50,6 @@ struct panel_info {
 	struct gpio_desc *reset_gpio;	/* optional: gtaxl wires RESET separately */
 	struct regulator *vdd;		/* optional: gtaxl LCD_1P8 */
 	bool init_in_prepare;		/* gtaxl: DSI host first, init before video */
-	bool need_reinit;		/* TEMP: DCS readback failed in prepare (resume) */
 };
 
 static inline struct panel_info *to_panel_info(struct drm_panel *panel)
@@ -207,8 +206,6 @@ send_init:
 					      &pm, 1);
 		dev_info(panel->dev, "D9 panel readback power_mode=%02x ret=%zd\n",
 			 pm, rd);
-		if (rd < 0)
-			pinfo->need_reinit = true;
 	}
 
 	/* T6: 120ms - 121ms */
@@ -251,19 +248,10 @@ static int boe_panel_enable(struct drm_panel *panel)
 	 * Re-issue it here, now that the DSI video output is up, before display-on.
 	 */
 	if (pinfo->init_in_prepare) {
-		/* TEMP: if prepare()'s DCS readback failed, the init burst was
-		 * lost after resume — re-send it now that video output is up. */
-		if (pinfo->need_reinit) {
-			dev_info(panel->dev, "re-sending panel init after resume\n");
-			ret = send_mipi_cmds(panel, pinfo->desc->on_cmds);
-			if (ret < 0)
-				dev_err(panel->dev, "re-init failed: %d\n", ret);
-		}
 		ret = mipi_dsi_dcs_exit_sleep_mode(pinfo->link);
 		if (ret < 0)
 			dev_err(panel->dev, "resume: failed to exit sleep mode: %d\n", ret);
 		usleep_range(120000, 121000);
-		pinfo->need_reinit = false;
 	}
 
 	ret = mipi_dsi_dcs_set_display_on(pinfo->link);
