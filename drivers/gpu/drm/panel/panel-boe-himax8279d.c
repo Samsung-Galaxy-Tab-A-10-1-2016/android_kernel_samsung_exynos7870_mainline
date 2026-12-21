@@ -276,6 +276,16 @@ static int boe_panel_enable(struct drm_panel *panel)
 		return ret;
 	}
 
+	/* TEMP D18: the ROM (hx8279d_displayon) re-sends SEQ_TABLE_0 after
+	 * display-on, not only once in prepare(). After resume the single
+	 * prepare()-time burst leaves the panel silent (D14/D16: all DCS reads
+	 * ret -110, RXFIFO empty). Re-send the init burst here with the video
+	 * link up. Cold boot keeps the original prepare()-time path intact. */
+	if (pinfo->init_in_prepare) {
+		ret = send_mipi_cmds(panel, pinfo->desc->on_cmds);
+		dev_info(panel->dev, "D18 re-send init after display-on: %d\n", ret);
+	}
+
 	/* T7: 20ms - 21ms */
 	usleep_range(20000, 21000);
 
