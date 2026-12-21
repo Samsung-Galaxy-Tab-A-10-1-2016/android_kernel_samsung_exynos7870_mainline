@@ -2026,6 +2026,35 @@ static void samsung_dsim_disable_irq(struct samsung_dsim *dsi)
 	disable_irq(dsi->irq);
 }
 
+/*
+ * TEMP experiment (D11): halt the DECON video stream while the panel init is
+ * sent and restart it right before the DSIM video output is switched on.
+ * DECON VIDCON0 (0x14830000 + 0x00): ENVID bit1, ENVID_F bit0;
+ * DECON_UPDATE (+0x710): STANDALONE_F bit0.
+ */
+static void samsung_dsim_d11_decon(struct samsung_dsim *dsi, bool run)
+{
+	void __iomem *d = ioremap(0x14830000, 0x1000);
+	u32 v, v2;
+
+	if (!d)
+		return;
+	v = readl(d);
+	if (run) {
+		writel(v | 3, d);
+		writel(readl(d + 0x710) | 1, d + 0x710);
+	} else {
+		writel(v & ~3U, d);
+		writel(readl(d + 0x710) | 1, d + 0x710);
+		msleep(40);
+	}
+	v2 = readl(d);
+	dev_info(dsi->dev, "D11 decon %s: VIDCON0 %08x -> %08x\n",
+		 run ? "restart" : "halt", v, v2);
+	iounmap(d);
+	dsi->diag_decon_halted = !run;
+}
+
 static int samsung_dsim_init(struct samsung_dsim *dsi)
 {
 	const struct samsung_dsim_driver_data *driver_data = dsi->driver_data;
@@ -2033,6 +2062,9 @@ static int samsung_dsim_init(struct samsung_dsim *dsi)
 
 	if (dsi->state & DSIM_STATE_INITIALIZED)
 		return 0;
+
+	if (driver_data->fifoctrl_exynos7870)
+		samsung_dsim_d11_decon(dsi, false);
 
 	samsung_dsim_reset(dsi);
 	samsung_dsim_enable_irq(dsi);
@@ -2152,6 +2184,9 @@ static void samsung_dsim_atomic_enable(struct drm_bridge *bridge,
 		dev_info(dsi->dev, "dsim atomic_enable (video on): pkts %u t+%ums\n",
 			 dsi->diag_pkts,
 			 jiffies_to_msecs(jiffies - dsi->diag_init_jiffies));
+
+	if (dsi->diag_decon_halted)
+		samsung_dsim_d11_decon(dsi, true);
 
 	if (samsung_dsim_late_hs_clock(dsi))
 		samsung_dsim_request_hs_clock(dsi);

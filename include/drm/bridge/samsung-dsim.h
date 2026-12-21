@@ -133,6 +133,7 @@ struct samsung_dsim {
 	unsigned long diag_init_jiffies;
 	unsigned int diag_pkts;
 	bool diag_dumped;
+	bool diag_decon_halted;
 	int state;
 	struct drm_property *brightness;
 	struct completion completed;
