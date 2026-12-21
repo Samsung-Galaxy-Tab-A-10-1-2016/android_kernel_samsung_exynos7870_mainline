@@ -2052,6 +2052,19 @@ static int samsung_dsim_init(struct samsung_dsim *dsi)
 	samsung_dsim_init_link(dsi);
 
 	/*
+	 * Exynos7870: program the video-mode porches/resolution here, before the
+	 * first DCS transfer, instead of waiting for atomic_enable(). After a
+	 * suspend/resume the display controller is already generating frames, but
+	 * without these registers the DSIM never completes a FRAME_DONE, the SFR
+	 * header FIFO does not drain and every panel init command has to be
+	 * flushed with INIT_SFR, so the panel never receives the init sequence.
+	 * atomic_enable() writes the same values again later — harmless.
+	 */
+	if (driver_data->fifoctrl_exynos7870 &&
+	    (dsi->mode_flags & MIPI_DSI_MODE_VIDEO))
+		samsung_dsim_set_display_mode(dsi);
+
+	/*
 	 * Exynos7870: the software reset (and the display power domain cycle
 	 * over suspend) puts ESCMODE back to its reset value, i.e. CMD_LPDT_LP
 	 * cleared, while dsi->state keeps DSIM_STATE_CMD_LPM from the previous
