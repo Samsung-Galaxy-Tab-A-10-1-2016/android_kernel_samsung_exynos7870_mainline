@@ -132,14 +132,24 @@ static int gtaxl_pattern;
 static ssize_t gtaxl_pattern_show(struct device *dev,
 				  struct device_attribute *attr, char *buf)
 {
-	WRITE_ONCE(gtaxl_pattern, !READ_ONCE(gtaxl_pattern));
+	/* TEMP D14A: cycle 0..6 — 1 = asymmetric pattern, 2..6 = solid colours */
+	WRITE_ONCE(gtaxl_pattern, (READ_ONCE(gtaxl_pattern) + 1) % 7);
 	return sysfs_emit(buf, "gtaxl_pattern=%d\n", READ_ONCE(gtaxl_pattern));
 }
 static DEVICE_ATTR_RO(gtaxl_pattern);
 
-static u32 gtaxl_pattern_pixel(u32 x, u32 y, u32 w, u32 h)
+static u32 gtaxl_pattern_pixel(u32 x, u32 y, u32 w, u32 h, int pat)
 {
 	u32 c;
+
+	/* TEMP D14A: full-screen solid colours to test channel ordering */
+	switch (pat) {
+	case 2: return 0x00ff0000; /* red */
+	case 3: return 0x0000ff00; /* green */
+	case 4: return 0x000000ff; /* blue */
+	case 5: return 0x00ffffff; /* white */
+	case 6: return 0x00000000; /* black */
+	}
 
 	if (x < 40)
 		return 0x00ffff00;	/* yellow strip, left edge */
@@ -161,13 +171,14 @@ static u32 gtaxl_pattern_pixel(u32 x, u32 y, u32 w, u32 h)
 static void gtaxl_pattern_fill(struct fb_info *info, u32 w, u32 h)
 {
 	u32 stride = info->fix.line_length;
+	int pat = READ_ONCE(gtaxl_pattern);
 	u32 x, y;
 
 	for (y = 0; y < h; y++) {
 		u32 *row = (u32 *)((u8 *)info->screen_buffer + (size_t)y * stride);
 
 		for (x = 0; x < w; x++)
-			row[x] = gtaxl_pattern_pixel(x, y, w, h);
+			row[x] = gtaxl_pattern_pixel(x, y, w, h, pat);
 	}
 }
 

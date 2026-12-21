@@ -123,6 +123,29 @@ static int boe_panel_unprepare(struct drm_panel *panel)
 	return 0;
 }
 
+/* TEMP D14B: read standard DCS registers after init, before video-on.
+ * Cold boot vs resume is distinguished by dmesg timestamps. */
+static void gtaxl_d14_readback(struct mipi_dsi_device *dsi)
+{
+	static const struct { u8 cmd; const char *name; } r[] = {
+		{ MIPI_DCS_GET_POWER_MODE,        "power"    },
+		{ MIPI_DCS_GET_ADDRESS_MODE,      "madctl"   },
+		{ MIPI_DCS_GET_PIXEL_FORMAT,      "pixfmt"   },
+		{ MIPI_DCS_GET_DISPLAY_MODE,      "dispmode" },
+		{ MIPI_DCS_GET_SIGNAL_MODE,       "signal"   },
+		{ MIPI_DCS_GET_DIAGNOSTIC_RESULT, "diag"     },
+	};
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(r); i++) {
+		u8 v = 0xee;
+		ssize_t ret = mipi_dsi_dcs_read(dsi, r[i].cmd, &v, 1);
+
+		dev_info(&dsi->dev, "gtaxl-d14 %s(0x%02x): ret %zd val %#04x\n",
+			 r[i].name, r[i].cmd, ret, v);
+	}
+}
+
 static int boe_panel_prepare(struct drm_panel *panel)
 {
 	struct panel_info *pinfo = to_panel_info(panel);
@@ -198,6 +221,9 @@ send_init:
 		dev_err(panel->dev, "failed to exit sleep mode: %d\n", err);
 		goto poweroff;
 	}
+
+	/* TEMP D14B: DDI state right after init (cold vs resume) */
+	gtaxl_d14_readback(pinfo->link);
 
 	/* T6: 120ms - 121ms */
 	usleep_range(120000, 121000);
