@@ -116,6 +116,62 @@ static void exynos_fb_copy_convert(void *dst, const void *src, size_t len,
 }
 
 /*
+ * TEMP experiment (D13): paint a fixed asymmetric test pattern into the
+ * scanout buffer instead of the composer output while
+ * /sys/class/graphics/fb0/gtaxl_pattern was read an odd number of times.
+ * Layout (XRGB8888, 1200x1920): red/green/blue/white quadrants, a yellow
+ * strip on the left edge, a cyan strip on the top edge and a white "F"
+ * (bars: x100-160 y200-800, x100-500 y200-260, x100-400 y450-510) on black
+ * in the upper-left quadrant. Any rotation, flip or R/B swap on the panel is
+ * visible at a glance.
+ */
+static int gtaxl_pattern;
+
+/* Reading /sys/class/graphics/fb0/gtaxl_pattern TOGGLES the pattern (the
+ * attribute is 0444 so the adb shell can use it with a plain `cat`). */
+static ssize_t gtaxl_pattern_show(struct device *dev,
+				  struct device_attribute *attr, char *buf)
+{
+	WRITE_ONCE(gtaxl_pattern, !READ_ONCE(gtaxl_pattern));
+	return sysfs_emit(buf, "gtaxl_pattern=%d\n", READ_ONCE(gtaxl_pattern));
+}
+static DEVICE_ATTR_RO(gtaxl_pattern);
+
+static u32 gtaxl_pattern_pixel(u32 x, u32 y, u32 w, u32 h)
+{
+	u32 c;
+
+	if (x < 40)
+		return 0x00ffff00;	/* yellow strip, left edge */
+	if (y < 40)
+		return 0x0000ffff;	/* cyan strip, top edge */
+	if ((x >= 100 && x < 160 && y >= 200 && y < 800) ||
+	    (x >= 100 && x < 500 && y >= 200 && y < 260) ||
+	    (x >= 100 && x < 400 && y >= 450 && y < 510))
+		return 0x00ffffff;	/* the F */
+	if (x < w / 2)
+		c = y < h / 2 ? 0x00000000 : 0x000000ff;	/* TL black, BL blue */
+	else
+		c = y < h / 2 ? 0x0000ff00 : 0x00ffffff;	/* TR green, BR white */
+	if (x < w / 2 && y < h / 2)
+		return 0x00ff0000;	/* red behind the F in the TL quadrant */
+	return c;
+}
+
+static void gtaxl_pattern_fill(struct fb_info *info, u32 w, u32 h)
+{
+	u32 stride = info->fix.line_length;
+	u32 x, y;
+
+	for (y = 0; y < h; y++) {
+		u32 *row = (u32 *)((u8 *)info->screen_buffer + (size_t)y * stride);
+
+		for (x = 0; x < w; x++)
+			row[x] = gtaxl_pattern_pixel(x, y, w, h);
+	}
+}
+
+/*
  * TEMP diagnostic (D12): where does the content of the scanout buffer change?
  * Logs the first transitions (by pixel value) down column x=100 and x=600 and
  * along row y=960, plus the corner pixels, so the physical panel (rotated?)
@@ -259,6 +315,19 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	 * The dma_buf was mapped with dma_buf_map_attachment(DMA_BIDIRECTIONAL),
 	 * which already gives a coherent CPU mapping via sg_virt(). */
 	copy = min_t(size_t, (size_t)w * h * 4, info->screen_size);
+	{
+		static bool attr_done;
+
+		if (!attr_done && info->dev) {
+			attr_done = true;
+			device_create_file(info->dev, &dev_attr_gtaxl_pattern);
+		}
+	}
+	if (READ_ONCE(gtaxl_pattern)) {
+		gtaxl_pattern_fill(info, w, h);
+		pr_info("gtaxl-wc: TEST PATTERN painted (%ux%u)\n", w, h);
+		goto pattern_done;
+	}
 	for_each_sgtable_sg(sgt, sg, i) {
 		size_t n;
 
@@ -281,6 +350,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 			gtaxl_fb_dump_transitions(info, w, h);
 		}
 	}
+pattern_done:
 	dma_buf_unmap_attachment(attach, sgt, DMA_BIDIRECTIONAL);
 out_attach:
 	dma_buf_detach(dmabuf, attach);
