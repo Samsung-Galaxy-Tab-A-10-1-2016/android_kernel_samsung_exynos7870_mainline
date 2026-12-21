@@ -181,7 +181,10 @@ static int boe_panel_prepare(struct drm_panel *panel)
 		gpiod_set_value(pinfo->reset_gpio, 1);
 		usleep_range(10000, 11000);
 		gpiod_set_value(pinfo->reset_gpio, 0);
-		usleep_range(10000, 11000);
+		/* TEMP D17: stock waits ~120ms (T6) after the final reset pulse
+		 * before the DCS burst; cold boot had the bootloader's extra
+		 * settling time, resume does not. Give the DDI time to answer. */
+		usleep_range(120000, 121000);
 		goto send_init;
 	}
 
