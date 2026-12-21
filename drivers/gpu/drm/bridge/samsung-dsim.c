@@ -1964,6 +1964,18 @@ static int samsung_dsim_transfer(struct samsung_dsim *dsi,
 	if (xfer->result == -ETIMEDOUT) {
 		struct mipi_dsi_packet *pkt = &xfer->packet;
 
+		/* TEMP D16: on a read (RX) timeout, dump the DSIM side before
+		 * anything is cleared — separates "panel silent" from
+		 * "DSIM never saw the answer/BTA". */
+		if (dsi->driver_data->fifoctrl_exynos7870 && xfer->rx_len)
+			dev_info(dsi->dev, "D16 rx timeout hdr %*ph INTSRC %08x DPHY %08x FIFO %08x RXFIFO %08x ESC %08x\n",
+				 4, pkt->header,
+				 samsung_dsim_read(dsi, DSIM_INTSRC_REG),
+				 samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG),
+				 samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG),
+				 samsung_dsim_read(dsi, DSIM_RXFIFO_REG),
+				 samsung_dsim_read(dsi, DSIM_ESCMODE_REG));
+
 		samsung_dsim_remove_transfer(dsi, xfer);
 		dev_err(dsi->dev, "xfer timed out: %*ph %*ph\n", 4, pkt->header,
 			(int)pkt->payload_length, pkt->payload);
