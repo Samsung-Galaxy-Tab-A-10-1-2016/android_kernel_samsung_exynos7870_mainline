@@ -241,6 +241,19 @@ static int boe_panel_enable(struct drm_panel *panel)
 		usleep_range(120000, 121000);
 	}
 
+	/*
+	 * gtaxl: on resume the exit-sleep sent from prepare() can be lost while
+	 * the SFR FIFO is not draining (no FRAME_DONE after the display power
+	 * domain cycle), leaving the panel asleep and answering no DCS reads.
+	 * Re-issue it here, now that the DSI video output is up, before display-on.
+	 */
+	if (pinfo->init_in_prepare) {
+		ret = mipi_dsi_dcs_exit_sleep_mode(pinfo->link);
+		if (ret < 0)
+			dev_err(panel->dev, "resume: failed to exit sleep mode: %d\n", ret);
+		usleep_range(120000, 121000);
+	}
+
 	ret = mipi_dsi_dcs_set_display_on(pinfo->link);
 	if (ret < 0) {
 		dev_err(panel->dev, "failed to set display on: %d\n", ret);
