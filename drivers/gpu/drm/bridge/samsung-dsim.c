@@ -1653,6 +1653,13 @@ static void samsung_dsim_send_to_fifo(struct samsung_dsim *dsi,
 					 ktime_us_delta(diag_pace_t[9], diag_pace_t[8]),
 					 ktime_us_delta(diag_pace_t[10], diag_pace_t[9]));
 		}
+
+		/* TEMP diagnostic (D4): same-moment DSIM liveness at pkt11 in both
+		 * cold boot and resume — placed AFTER the pace print so the 24 ms
+		 * probe does not corrupt the pkt2..10 timing deltas.
+		 */
+		if (first && dsi->diag_pkts == 11)
+			samsung_dsim_diag_live(dsi, "pkt11", 0xb0);
 	}
 
 	xfer->tx_done += length;
