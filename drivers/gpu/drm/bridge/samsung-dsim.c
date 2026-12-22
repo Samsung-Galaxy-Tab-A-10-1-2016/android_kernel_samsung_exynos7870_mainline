@@ -2515,11 +2515,6 @@ static ssize_t samsung_dsim_host_transfer(struct mipi_dsi_host *host,
 	struct samsung_dsim_transfer xfer;
 	int ret;
 
-	/* TEMP diagnostic (D5): first DCS transfer of every init, timestamped */
-	if (dsi->driver_data->fifoctrl_exynos7870 && dsi->diag_pkts == 0)
-		dev_info(dsi->dev, "D5 dsim first host_transfer jiffies %lu type %02x\n",
-			 jiffies, msg->type);
-
 	if (!(dsi->state & DSIM_STATE_ENABLED))
 		return -EINVAL;
 

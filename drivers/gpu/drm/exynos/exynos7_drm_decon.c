@@ -318,9 +318,6 @@ static void decon_commit(struct exynos_drm_crtc *crtc)
 {
 	struct decon_context *ctx = crtc->ctx;
 	struct drm_display_mode *mode = &crtc->base.state->adjusted_mode;
-
-	/* TEMP diagnostic (D5): DECON commit timestamp vs DSIM panel init */
-	dev_info(ctx->dev, "D5 decon commit jiffies %lu\n", jiffies);
 	int vsync_len, vbpd, vfpd, hsync_len, hbpd, hfpd;
 	u32 val, clkdiv;
 
@@ -813,9 +810,6 @@ static void decon_atomic_enable(struct exynos_drm_crtc *crtc)
 	struct decon_context *ctx = crtc->ctx;
 	int ret;
 
-	/* TEMP diagnostic (D5): is DECON re-enabled after suspend? */
-	dev_info(ctx->dev, "D5 decon atomic_enable jiffies %lu\n", jiffies);
-
 	ret = pm_runtime_resume_and_get(ctx->dev);
 	if (ret < 0) {
 		DRM_DEV_ERROR(ctx->dev, "failed to enable DECON device.\n");
@@ -842,9 +836,6 @@ static void decon_atomic_disable(struct exynos_drm_crtc *crtc)
 {
 	struct decon_context *ctx = crtc->ctx;
 	int i;
-
-	/* TEMP diagnostic (D5): is DECON disabled on screen-off/suspend? */
-	dev_info(ctx->dev, "D5 decon atomic_disable jiffies %lu\n", jiffies);
 
 	/*
 	 * We need to make sure that all windows are disabled before we
