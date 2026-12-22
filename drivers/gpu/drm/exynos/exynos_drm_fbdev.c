@@ -12,6 +12,7 @@
 #include <linux/dma-buf.h>
 #include <linux/dma-fence.h>
 #include <linux/fdtable.h>
+#include <linux/ktime.h>
 #include <linux/file.h>
 #include <linux/scatterlist.h>
 #include <linux/sync_file.h>
@@ -130,6 +131,10 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	int rpos, gpos, bpos;
 	u32 w, h, fmt;
 	u8 cfg[1416];
+	/* TEMP D18: split the per-frame ioctl time */
+	static u64 t_prev_exit;
+	static unsigned int t_n;
+	u64 t0 = ktime_get_ns(), t1, t2, t3, t4;
 
 	if (copy_from_user(cfg, arg, sizeof(cfg)))
 		return -EFAULT;
@@ -149,6 +154,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 		}
 	}
 
+	t1 = ktime_get_ns();
 	fd = *(int *)&cfg[16];
 	if (fd < 0)
 		return 0;
@@ -175,6 +181,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	ret = dma_buf_begin_cpu_access(dmabuf, DMA_BIDIRECTIONAL);
 	if (ret)
 		goto out_vunmap;
+	t2 = ktime_get_ns();
 
 	/* config[0].src.w/h @ config[0]+116+8 = byte 132 (decon_frame.x,y,w,h) */
 	w = *(u32 *)&cfg[132];
@@ -203,9 +210,11 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	exynos_fb_copy_convert(info->screen_buffer, map.vaddr, copy,
 			       rpos, gpos, bpos);
 
+	t3 = ktime_get_ns();
 	dma_buf_end_cpu_access(dmabuf, DMA_BIDIRECTIONAL);
 out_vunmap:
 	dma_buf_vunmap(dmabuf, &map);
+	t4 = ktime_get_ns();
 out_buf:
 	dma_buf_put(dmabuf);
 	if (ret)
@@ -230,6 +239,19 @@ out_buf:
 	if (copy_to_user(arg, &out_fd, sizeof(out_fd))) {
 		close_fd(out_fd);
 		return -EFAULT;
+	}
+
+	/* TEMP D18: every 8th frame (all frames if one is slow) */
+	{
+		u64 t5 = ktime_get_ns();
+
+		if (!(t_n++ % 8) || t5 - t0 > 50000000ULL)
+			pr_info("gtaxl-d18: gap %llu us | infence %llu us | vmap+begin %llu us | copy+end %llu us | vunmap %llu us | after %llu us | TOTAL %llu us\n",
+				t_prev_exit ? (t0 - t_prev_exit) / 1000 : 0,
+				(t1 - t0) / 1000, (t2 - t1) / 1000,
+				(t3 - t2) / 1000, (t4 - t3) / 1000,
+				(t5 - t4) / 1000, (t5 - t0) / 1000);
+		t_prev_exit = t5;
 	}
 	return 0;
 }

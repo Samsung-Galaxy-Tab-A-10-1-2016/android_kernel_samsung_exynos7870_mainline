@@ -134,8 +134,21 @@ static ssize_t vsync_show(struct device *dev, struct device_attribute *attr,
 {
 	struct decon_context *ctx = dev_get_drvdata(dev);
 
+	/* TEMP D18: how often does a reader get the SAME timestamp again? */
+	static u64 last_ts, reads, dups, lastlog;
+	u64 ts = atomic64_read(&ctx->vsync_ns);
+
+	reads++;
+	if (ts == last_ts)
+		dups++;
+	last_ts = ts;
+	if (ktime_get_ns() - lastlog > 2000000000ULL) {
+		lastlog = ktime_get_ns();
+		pr_info("gtaxl-d18-vs: reads %llu dup %llu\n", reads, dups);
+	}
+
 	/* same format as the stock driver: nanosecond timestamp */
-	return sysfs_emit(buf, "%llu\n", (u64)atomic64_read(&ctx->vsync_ns));
+	return sysfs_emit(buf, "%llu\n", ts);
 }
 static DEVICE_ATTR_RO(vsync);
 
