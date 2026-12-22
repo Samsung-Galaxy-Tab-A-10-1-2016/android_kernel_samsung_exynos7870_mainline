@@ -31,6 +31,11 @@
 
 #define MAX_CONNECTOR		4
 
+/* Cached fbdev scanout buffer: DECON must see the flushed CPU writes. */
+static struct device *fbdev_dma_dev;
+static dma_addr_t fbdev_dma_addr;
+static size_t fbdev_dma_size;
+
 static int exynos_drm_fb_mmap(struct fb_info *info, struct vm_area_struct *vma)
 {
 	struct drm_fb_helper *helper = info->par;
@@ -209,6 +214,10 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	copy = min_t(size_t, copy, dmabuf->size);
 	exynos_fb_copy_convert(info->screen_buffer, map.vaddr, copy,
 			       rpos, gpos, bpos);
+	/* Flush cached fbdev buffer so DECON scanout sees the new frame. */
+	if (fbdev_dma_dev && fbdev_dma_size)
+		dma_sync_single_for_device(fbdev_dma_dev, fbdev_dma_addr,
+					   fbdev_dma_size, DMA_TO_DEVICE);
 
 	t3 = ktime_get_ns();
 	dma_buf_end_cpu_access(dmabuf, DMA_BIDIRECTIONAL);
@@ -346,9 +355,14 @@ int exynos_drm_fbdev_driver_fbdev_probe(struct drm_fb_helper *helper,
 
 	size = mode_cmd.pitches[0] * mode_cmd.height;
 
-	exynos_gem = exynos_drm_gem_create(dev, EXYNOS_BO_WC, size, true);
+	/* Cached mapping: 9.2MB CPU blits into WC memory ran at ~34MB/s
+	 * (~272ms/frame -> 3.5fps). Cached + explicit DMA sync fixes it. */
+	exynos_gem = exynos_drm_gem_create(dev, EXYNOS_BO_CACHABLE, size, true);
 	if (IS_ERR(exynos_gem))
 		return PTR_ERR(exynos_gem);
+	fbdev_dma_dev = to_dma_dev(dev);
+	fbdev_dma_addr = exynos_gem->dma_addr;
+	fbdev_dma_size = size;
 
 	helper->fb =
 		exynos_drm_framebuffer_init(dev,
