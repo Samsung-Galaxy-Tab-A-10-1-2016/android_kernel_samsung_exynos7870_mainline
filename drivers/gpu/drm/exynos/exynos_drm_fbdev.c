@@ -31,6 +31,8 @@
 
 #define MAX_CONNECTOR		4
 
+void exynos_fb_copy_xrgb_neon(void *dst, const void *src, size_t len);
+
 /* Cached fbdev scanout buffer: DECON must see the flushed CPU writes. */
 static struct device *fbdev_dma_dev;
 static dma_addr_t fbdev_dma_addr;
@@ -113,6 +115,15 @@ static void exynos_fb_copy_convert(void *dst, const void *src, size_t len,
 			d[k] = (v & 0xff00ff00) | ((v & 0xff) << 16) |
 			       ((v >> 16) & 0xff);
 		}
+		return;
+	}
+
+	/* gtaxl fmt=6: [X,R,G,B] -> [B,G,R,0xff]. Scalar loop measured
+	 * ~274ms per 9.2MB frame; NEON helper is in a separate TU
+	 * compiled with FPSIMD enabled. */
+	if (rpos == 1 && gpos == 2 && bpos == 3 &&
+	    IS_ENABLED(CONFIG_KERNEL_MODE_NEON)) {
+		exynos_fb_copy_xrgb_neon(dst, src, len);
 		return;
 	}
 

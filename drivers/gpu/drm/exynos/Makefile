@@ -7,6 +7,11 @@ exynosdrm-y := exynos_drm_drv.o exynos_drm_crtc.o exynos_drm_fb.o \
 		exynos_drm_gem.o exynos_drm_plane.o exynos_drm_dma.o
 
 exynosdrm-$(CONFIG_DRM_FBDEV_EMULATION) += exynos_drm_fbdev.o
+ifeq ($(CONFIG_KERNEL_MODE_NEON),y)
+exynosdrm-$(CONFIG_DRM_FBDEV_EMULATION) += exynos_drm_fbdev_neon.o
+CFLAGS_exynos_drm_fbdev_neon.o += $(CC_FLAGS_FPU)
+CFLAGS_REMOVE_exynos_drm_fbdev_neon.o += $(CC_FLAGS_NO_FPU)
+endif
 exynosdrm-$(CONFIG_DRM_EXYNOS_FIMD)	+= exynos_drm_fimd.o
 exynosdrm-$(CONFIG_DRM_EXYNOS5433_DECON)	+= exynos5433_drm_decon.o
 exynosdrm-$(CONFIG_DRM_EXYNOS7_DECON)	+= exynos7_drm_decon.o
