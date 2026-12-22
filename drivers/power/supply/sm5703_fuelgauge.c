@@ -28,12 +28,13 @@ struct sm5703_fg_data {
 
 static int sm5703_fg_read_word(struct i2c_client *client, u8 reg)
 {
-	int ret = i2c_smbus_read_word_data(client, reg);
-
-	if (ret < 0)
-		return ret;
-
-	return swab16(ret);
+	/* The SM5703 register pairs are little-endian on this board: the stock
+	 * 3.18 driver (drivers/battery/sm5703_fuelgauge.c,
+	 * sm5703_fg_i2c_read_word) reads two bytes into a native u16 and notes
+	 * "not use big endian". Swapping them made healthd read a random 0%
+	 * capacity and trigger shutdown,thermal,battery during boot.
+	 */
+	return i2c_smbus_read_word_data(client, reg);
 }
 
 static int sm5703_fg_get_property(struct power_supply *psy,
@@ -47,39 +48,59 @@ static int sm5703_fg_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_PRESENT:
 		val->intval = 1;
 		return 0;
-	case POWER_SUPPLY_PROP_CAPACITY:
+	case POWER_SUPPLY_PROP_CAPACITY: {
+		int soc;
+
 		ret = sm5703_fg_read_word(fg->client, SM5703_FG_REG_SOC);
 		if (ret < 0)
 			return ret;
-		val->intval = clamp_val((ret >> 8) & 0xFF, 0, 100);
+		/* 0.1% units (0..1000) in stock sm5703_get_soc() */
+		soc = ((ret & 0xff00) >> 8) * 10 + ((ret & 0x00ff) * 10) / 256;
+		val->intval = clamp_val(soc / 10, 0, 100);
 		return 0;
+	}
 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
-		ret = sm5703_fg_read_word(fg->client, SM5703_FG_REG_VOLTAGE);
+	case POWER_SUPPLY_PROP_VOLTAGE_OCV: {
+		int mv;
+
+		ret = sm5703_fg_read_word(fg->client, psp == POWER_SUPPLY_PROP_VOLTAGE_NOW ?
+					  SM5703_FG_REG_VOLTAGE : SM5703_FG_REG_OCV);
 		if (ret < 0)
 			return ret;
-		/* 8.8 fixed point in mV -> uV */
-		val->intval = ((ret >> 8) * 1000) + (((ret & 0xFF) * 1000) / 256);
-		val->intval *= 1000;
+		/* Stock sm5703_get_vbat()/sm5703_get_ocv(): 3 integer bits + 8
+		 * fractional bits, in mV -> uV for power_supply. */
+		mv = ((ret & 0x0700) >> 8) * 1000 + ((ret & 0x00ff) * 1000) / 256;
+		val->intval = mv * 1000;
 		return 0;
-	case POWER_SUPPLY_PROP_VOLTAGE_OCV:
-		ret = sm5703_fg_read_word(fg->client, SM5703_FG_REG_OCV);
-		if (ret < 0)
-			return ret;
-		val->intval = (((ret >> 8) * 1000) + (((ret & 0xFF) * 1000) / 256)) * 1000;
-		return 0;
-	case POWER_SUPPLY_PROP_CURRENT_NOW:
+	}
+	case POWER_SUPPLY_PROP_CURRENT_NOW: {
+		int ma;
+
 		ret = sm5703_fg_read_word(fg->client, SM5703_FG_REG_CURRENT);
 		if (ret < 0)
 			return ret;
-		val->intval = (s16)ret * 1000;
+		/* Stock sm5703_get_curr(): 3 integer + 8 fractional bits in mA,
+		 * sign in bit 15 -> uA for power_supply. */
+		ma = ((ret & 0x0700) >> 8) * 1000 + ((ret & 0x00ff) * 1000) / 256;
+		if (ret & 0x8000)
+			ma = -ma;
+		val->intval = ma * 1000;
 		return 0;
-	case POWER_SUPPLY_PROP_TEMP:
+	}
+	case POWER_SUPPLY_PROP_TEMP: {
+		int temp;
+
 		ret = sm5703_fg_read_word(fg->client, SM5703_FG_REG_TEMPERATURE);
 		if (ret < 0)
 			return ret;
-		/* tenths of degree C */
-		val->intval = ((s8)(ret >> 8)) * 10;
+		/* Stock sm5703_get_temperature(): 7 integer + 8 fractional bits,
+		 * sign in bit 15, in tenths of degree C. */
+		temp = ((ret & 0x7f00) >> 8) * 10 + ((ret & 0x00ff) * 10) / 256;
+		if (ret & 0x8000)
+			temp = -temp;
+		val->intval = temp;
 		return 0;
+	}
 	case POWER_SUPPLY_PROP_CHARGING_ENABLED: {
 		struct power_supply *chg_psy = power_supply_get_by_name("sm5703-charger");
 
