@@ -167,15 +167,6 @@ static int boe_panel_prepare(struct drm_panel *panel)
 		gpiod_set_value(pinfo->enable_gpio, 1);
 		usleep_range(15000, 16000);
 
-		/* TEMP D15: stock brings the DSI lanes up to LP-11 BEFORE the
-		 * panel reset pulse. Mainline defers samsung_dsim_init() to the
-		 * first transfer, so the reset currently happens while the lanes
-		 * are undefined after the display power-domain cycle. A harmless
-		 * DCS NOP forces the host init (lanes + LP-11) now. D14 DCS
-		 * readback below is the pass/fail metric. */
-		err = mipi_dsi_dcs_nop(pinfo->link);
-		dev_info(panel->dev, "D15 nop before reset: %d\n", err);
-
 		gpiod_set_value(pinfo->reset_gpio, 0);
 		usleep_range(10000, 11000);
 		gpiod_set_value(pinfo->reset_gpio, 1);
