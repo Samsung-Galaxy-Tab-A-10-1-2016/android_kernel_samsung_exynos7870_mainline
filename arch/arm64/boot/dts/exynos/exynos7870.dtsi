@@ -321,10 +321,13 @@
 
 		/* gtaxllte CPU OC: matches Lineage cl1_max_support_idx=3
 		 * (1690 MHz operational cap), using the ROM's maximum voltage
-		 * (1268750 uV), no VDD raise; thermal throttling unchanged. */
+		 * (1175000 uV, matching vdd_buck1 constraint); no VDD raise,
+		 * thermal throttling unchanged. */
 		opp-1690000000 {
 			opp-hz = /bits/ 64 <1690000000>;
-			opp-microvolt = <1268750 1268750 1268750>;
+			/* vdd_buck1 consumer constraint caps at 1175000 uV;
+			 * no VDD raise above the 1586 MHz step. */
+			opp-microvolt = <1175000 1175000 1175000>;
 			clock-latency-ns = <100000>;
 			required-opps = <&dmc_opp_902200000>;
 		};
@@ -430,10 +433,13 @@
 
 		/* gtaxllte CPU OC: matches Lineage cl1_max_support_idx=3
 		 * (1690 MHz operational cap), using the ROM's maximum voltage
-		 * (1268750 uV), no VDD raise; thermal throttling unchanged. */
+		 * (1175000 uV, matching vdd_buck1 constraint); no VDD raise,
+		 * thermal throttling unchanged. */
 		opp-1690000000 {
 			opp-hz = /bits/ 64 <1690000000>;
-			opp-microvolt = <1268750 1268750 1268750>;
+			/* vdd_buck1 consumer constraint caps at 1175000 uV;
+			 * no VDD raise above the 1586 MHz step. */
+			opp-microvolt = <1175000 1175000 1175000>;
 			clock-latency-ns = <100000>;
 			required-opps = <&dmc_opp_902200000>;
 		};
