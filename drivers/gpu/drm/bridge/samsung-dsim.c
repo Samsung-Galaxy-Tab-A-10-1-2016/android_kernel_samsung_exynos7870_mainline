@@ -1547,16 +1547,11 @@ static void samsung_dsim_diag_live(struct samsung_dsim *dsi, const char *tag,
 
 /* TEMP diagnostic (D3): time at which the SFR header FIFO was free, per packet */
 static ktime_t diag_pace_t[11];
-static ktime_t diag_wait_t[4];
 
 static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 {
 	u32 reg;
 	int ret;
-
-	/* TEMP diagnostic (D7): where does the per-command time go? */
-	if (dsi->driver_data->fifoctrl_exynos7870 && dsi->diag_pkts <= 3)
-		diag_wait_t[dsi->diag_pkts] = ktime_get();
 
 	/* Stock clears the pending SFR PH FIFO-empty interrupt before each
 	 * transfer. After resume a stale SFR_HEADER_EMPTY / PLL_STABLE stays set
@@ -1582,11 +1577,6 @@ static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 				DSIM_FIFOCTRL_REG);
 	if (ret) {
 		u32 fc;
-
-		if (dsi->driver_data->fifoctrl_exynos7870 && dsi->diag_pkts <= 3)
-			dev_info(dsi->dev, "D7 wait_fifo pkt%u timeout %lld us\n",
-				 dsi->diag_pkts,
-				 ktime_us_delta(ktime_get(), diag_wait_t[dsi->diag_pkts]));
 
 		dev_err_ratelimited(dsi->dev,
 				    "SFR FIFO did not drain (FIFOCTRL %08x LINK %08x DPHY %08x PLLCTRL %08x)\n",
@@ -1938,7 +1928,6 @@ static int samsung_dsim_transfer(struct samsung_dsim *dsi,
 {
 	unsigned long flags;
 	bool stopped;
-	ktime_t t0 = ktime_get();
 
 	xfer->tx_done = 0;
 	xfer->rx_done = 0;
@@ -1957,10 +1946,6 @@ static int samsung_dsim_transfer(struct samsung_dsim *dsi,
 
 	wait_for_completion_timeout(&xfer->completed,
 				    msecs_to_jiffies(DSI_XFER_TIMEOUT_MS));
-	if (dsi->driver_data->fifoctrl_exynos7870 && dsi->diag_pkts <= 3)
-		dev_info(dsi->dev, "D7 transfer pkt%u wait %lld us result %d\n",
-			 dsi->diag_pkts, ktime_us_delta(ktime_get(), t0),
-			 xfer->result);
 	if (xfer->result == -ETIMEDOUT) {
 		struct mipi_dsi_packet *pkt = &xfer->packet;
 
