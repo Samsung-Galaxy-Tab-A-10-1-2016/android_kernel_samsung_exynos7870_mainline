@@ -147,10 +147,18 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	 * buffer already used by the display pipeline, and the cache sync in
 	 * dma_direct_unmap_sg() faults on an invalid sg_dma_address()
 	 * (dcache_inval_poc_nosync at ffffffffc0000000 -> oops=panic reboot).
+	 *
+	 * Still need begin/end_cpu_access() around the CPU read: the composer's
+	 * buffer is written by the GPU via DMA, so without the cache invalidate
+	 * the CPU sees stale lines after suspend/resume and the colours corrupt.
 	 */
-	ret = dma_buf_vmap(dmabuf, &map);
+	ret = dma_buf_begin_cpu_access(dmabuf, DMA_FROM_DEVICE);
 	if (ret)
 		goto out_buf;
+
+	ret = dma_buf_vmap(dmabuf, &map);
+	if (ret)
+		goto out_end_cpu;
 
 	/* config[0].src.w/h @ config[0]+116+8 = byte 132 (decon_frame.x,y,w,h) */
 	w = *(u32 *)&cfg[132];
@@ -180,6 +188,8 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 			       rpos, gpos, bpos);
 
 	dma_buf_vunmap(dmabuf, &map);
+out_end_cpu:
+	dma_buf_end_cpu_access(dmabuf, DMA_FROM_DEVICE);
 out_buf:
 	dma_buf_put(dmabuf);
 	return ret;
