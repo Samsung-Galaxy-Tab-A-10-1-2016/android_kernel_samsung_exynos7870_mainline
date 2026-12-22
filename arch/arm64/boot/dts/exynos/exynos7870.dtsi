@@ -458,6 +458,13 @@
 			opp-hz = /bits/ 64 <1001000000>;
 			opp-microvolt = <1006250 1006250 1006250>;
 		};
+
+		/* gtaxllte mild GPU overclock: +10.4% over stock, same max
+		 * voltage as opp-1001000000, thermal throttling unchanged. */
+		opp-1105000000 {
+			opp-hz = /bits/ 64 <1105000000>;
+			opp-microvolt = <1006250 1006250 1006250>;
+		};
 	};
 
 	bus_int_opp_table: opp-table-3 {
