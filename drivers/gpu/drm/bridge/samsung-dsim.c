@@ -2194,11 +2194,6 @@ static void samsung_dsim_atomic_enable(struct drm_bridge *bridge,
 		samsung_dsim_set_display_mode(dsi);
 	samsung_dsim_set_display_enable(dsi, true);
 
-	/* TEMP diagnostic (D8): compare video-mode registers after the panel init,
-	 * boot vs resume (MDRESOL/MVPORCH/MHPORCH/MSYNC/CONFIG/SFRCTRL). */
-	if (dsi->driver_data->fifoctrl_exynos7870)
-		samsung_dsim_diag_dump(dsi, "video-on");
-
 	dsi->state |= DSIM_STATE_VIDOUT_AVAILABLE;
 }
 
