@@ -127,11 +127,6 @@ struct decon_context {
 	struct device			*legacy_dev;
 	atomic64_t			vsync_ns;
 	struct work_struct		vsync_work;
-
-	/* TEMP diagnostic (D13): DECON window registers after enable */
-	struct delayed_work		diag_work;
-	bool				diag_init;
-	unsigned int			diag_n;
 };
 
 static ssize_t vsync_show(struct device *dev, struct device_attribute *attr,
@@ -821,31 +816,6 @@ static void decon_setup_content_firewall(struct decon_context *ctx)
 			res.a0);
 }
 
-static void decon_diag_work(struct work_struct *work)
-{
-	struct decon_context *ctx =
-		container_of(work, struct decon_context, diag_work.work);
-	unsigned int win, base = ctx->data->vidw_buf_start_base;
-
-	dev_info(ctx->dev, "D13 #%u SHADOWCON %08x DECON_UPDATE %08x WINCHMAP0 %08x VIDCON0 %08x\n",
-		 ctx->diag_n, readl(ctx->regs + SHADOWCON),
-		 readl(ctx->regs + DECON_UPDATE), readl(ctx->regs + WINCHMAP0),
-		 readl(ctx->regs + VIDCON0));
-	for (win = 0; win < ctx->data->nr_windows; win++)
-		dev_info(ctx->dev,
-			 "D13 #%u win%u WINCON %08x OSD_A %08x OSD_B %08x BUF %08x WHOLE %u x %u\n",
-			 ctx->diag_n, win,
-			 readl(ctx->regs + WINCON(win)),
-			 readl(ctx->regs + VIDOSD_A(win)),
-			 readl(ctx->regs + VIDOSD_B(win)),
-			 readl(ctx->regs + VIDW_BUF_START(base, win)),
-			 readl(ctx->regs + VIDW_WHOLE_X(win)),
-			 readl(ctx->regs + VIDW_WHOLE_Y(win)));
-
-	if (ctx->diag_n++ < 2)
-		schedule_delayed_work(&ctx->diag_work, msecs_to_jiffies(3000));
-}
-
 static void decon_atomic_enable(struct exynos_drm_crtc *crtc)
 {
 	struct decon_context *ctx = crtc->ctx;
@@ -874,23 +844,12 @@ static void decon_atomic_enable(struct exynos_drm_crtc *crtc)
 		decon_enable_vblank(ctx->crtc);
 
 	decon_commit(ctx->crtc);
-
-	/* TEMP diagnostic (D13) */
-	if (!ctx->diag_init) {
-		INIT_DELAYED_WORK(&ctx->diag_work, decon_diag_work);
-		ctx->diag_init = true;
-	}
-	ctx->diag_n = 0;
-	schedule_delayed_work(&ctx->diag_work, msecs_to_jiffies(3000));
 }
 
 static void decon_atomic_disable(struct exynos_drm_crtc *crtc)
 {
 	struct decon_context *ctx = crtc->ctx;
 	int i;
-
-	if (ctx->diag_init)
-		cancel_delayed_work_sync(&ctx->diag_work);
 
 	/* TEMP diagnostic (D5): is DECON disabled on screen-off/suspend? */
 	dev_info(ctx->dev, "D5 decon atomic_disable jiffies %lu\n", jiffies);
