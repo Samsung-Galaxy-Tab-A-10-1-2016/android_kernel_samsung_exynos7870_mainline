@@ -88,6 +88,7 @@
  */
 #define DSIM_HSE_DISABLE_MODE		BIT(23)
 #define DSIM_AUTO_MODE			BIT(24)
+#define DSIM_HSYNC_PRESERVE		BIT(25)
 #define DSIM_BURST_MODE			BIT(26)
 #define DSIM_SYNC_INFORM		BIT(27)
 #define DSIM_EOT_DISABLE		BIT(28)
@@ -1188,6 +1189,11 @@ static int samsung_dsim_init_link(struct samsung_dsim *dsi)
 			reg |= DSIM_NON_CONTINUOUS_CLKLANE;
 
 		reg |= DSIM_CLKLANE_STOP;
+	}
+	if (driver_data->fifoctrl_exynos7870) {
+		/* Stock dsim_reg_set_config(): FLUSH_VS (MFLUSH) and
+		 * HSYNC_PRESERVE are required for continuous video flow. */
+		reg |= DSIM_MFLUSH_VS | DSIM_HSYNC_PRESERVE;
 	}
 	samsung_dsim_write(dsi, DSIM_CONFIG_REG, reg);
 

@@ -858,7 +858,11 @@ static const struct panel_desc boe_himax8279d10p_panel_desc = {
 	.bpc = 8,
 	.width_mm = 135,
 	.height_mm = 216,
-	.mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_SYNC_PULSE |
+	/* Match stock 3.18 dsim_reg_set_config(): BURST_MODE, HFP_DISABLE,
+	 * SYNC_INFORM=0, CLKLANE_STOP_START. Non-burst sync-pulse mode
+	 * stalls the DSI video path and causes DECON VCLK_HOLD backpressure. */
+	.mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST |
+			MIPI_DSI_MODE_VIDEO_NO_HFP |
 			MIPI_DSI_CLOCK_NON_CONTINUOUS | MIPI_DSI_MODE_LPM,
 	.format = MIPI_DSI_FMT_RGB888,
 	.lanes = 4,

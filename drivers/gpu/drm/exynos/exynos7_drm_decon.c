@@ -143,17 +143,9 @@ static void decon_vsync_work(struct work_struct *work)
 {
 	struct decon_context *ctx =
 		container_of(work, struct decon_context, vsync_work);
-	static int dbg_cnt;
 
 	if (ctx->legacy_dev)
 		sysfs_notify(&ctx->legacy_dev->kobj, NULL, "vsync");
-	if (dbg_cnt < 60) {
-		pr_info("TEMP decon irq#%d t=%llu VIDCON0=%08x VIDCON1=%08x VIDINTCON0=%08x VCLKCON0=%08x VCLKCON1=%08x\n",
-			dbg_cnt++, ktime_get_ns(),
-			readl(ctx->regs + VIDCON0), readl(ctx->regs + 0x600),
-			readl(ctx->regs + VIDINTCON0), readl(ctx->regs + VCLKCON0),
-			readl(ctx->regs + 0x14));
-	}
 }
 
 static void decon_legacy_dev_release(struct device *dev)
