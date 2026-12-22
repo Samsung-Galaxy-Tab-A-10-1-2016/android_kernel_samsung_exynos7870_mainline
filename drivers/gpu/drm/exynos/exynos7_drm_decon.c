@@ -144,8 +144,30 @@ static void decon_vsync_work(struct work_struct *work)
 	struct decon_context *ctx =
 		container_of(work, struct decon_context, vsync_work);
 
+	static bool dumped;
+	static unsigned long start_jiffies;
+	void __iomem *dsi;
+
 	if (ctx->legacy_dev)
 		sysfs_notify(&ctx->legacy_dev->kobj, NULL, "vsync");
+	if (!start_jiffies)
+		start_jiffies = jiffies;
+	if (!dumped && time_after(jiffies, start_jiffies + 15 * HZ)) {
+		dumped = true;
+		dsi = ioremap(0x14800000, 0x100);
+		if (dsi) {
+			pr_info("TEMP DSIM slow-state: CONFIG=%08x CLKCTRL=%08x PLLCTRL=%08x FIFOCTRL=%08x LINK=%08x DPHY=%08x MDRESOL=%08x MHPORCH=%08x MVPORCH=%08x MSYNC=%08x ESCMODE=%08x INTSRC=%08x\n",
+				readl(dsi + 0x30), readl(dsi + 0x10), readl(dsi + 0x94),
+				readl(dsi + 0x4c), readl(dsi + 0x04), readl(dsi + 0x08),
+				readl(dsi + 0x20), readl(dsi + 0x28), readl(dsi + 0x24),
+				readl(dsi + 0x2c), readl(dsi + 0x1c), readl(dsi + 0x34));
+			iounmap(dsi);
+		}
+		pr_info("TEMP DECON slow-state: VIDCON0=%08x VIDCON1=%08x VCLKCON0=%08x VCLKCON1=%08x VIDINTCON0=%08x\n",
+			readl(ctx->regs + VIDCON0), readl(ctx->regs + 0x600),
+			readl(ctx->regs + VCLKCON0), readl(ctx->regs + 0x14),
+			readl(ctx->regs + VIDINTCON0));
+	}
 }
 
 static void decon_legacy_dev_release(struct device *dev)
