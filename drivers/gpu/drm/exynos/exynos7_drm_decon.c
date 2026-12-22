@@ -319,19 +319,14 @@ static void decon_commit(struct exynos_drm_crtc *crtc)
 	struct decon_context *ctx = crtc->ctx;
 	struct drm_display_mode *mode = &crtc->base.state->adjusted_mode;
 
-	int vsync_len, vbpd, vfpd, hsync_len, hbpd, hfpd;
-	u32 val, clkdiv;
-
 	/* TEMP diagnostic (D5): DECON commit timestamp vs DSIM panel init */
 	dev_info(ctx->dev, "D5 decon commit jiffies %lu\n", jiffies);
+	int vsync_len, vbpd, vfpd, hsync_len, hbpd, hfpd;
+	u32 val, clkdiv;
 
 	/* nothing to do if we haven't set the mode yet */
 	if (mode->htotal == 0 || mode->vtotal == 0)
 		return;
-
-	/* TEMP diagnostic (D6): did the mode survive resume, or did commit bail? */
-	dev_info(ctx->dev, "D6 decon commit real htotal %d vtotal %d i80 %d\n",
-		 mode->htotal, mode->vtotal, ctx->i80_if);
 
 	/*
 	 * Command mode uses the porches too: they frame each transfer and
@@ -401,9 +396,6 @@ static int decon_enable_vblank(struct exynos_drm_crtc *crtc)
 {
 	struct decon_context *ctx = crtc->ctx;
 	u32 val;
-
-	/* TEMP diagnostic (D6): is vblank re-enabled after resume? */
-	dev_info(ctx->dev, "D6 decon enable_vblank jiffies %lu\n", jiffies);
 
 	if (!test_and_set_bit(0, &ctx->irq_flags)) {
 		val = readl(ctx->regs + VIDINTCON0);
