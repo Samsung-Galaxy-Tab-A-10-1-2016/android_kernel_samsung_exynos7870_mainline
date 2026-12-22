@@ -273,3 +273,4 @@ extern struct platform_driver mic_driver;
 
 /* Legacy Samsung hwcomposer S3CFB_SET_VSYNC_INT gating (exynos7_drm_decon.c) */
 void exynos_decon_set_vsync_int(bool active);
+struct dma_fence *exynos_decon_get_vsync_fence(void);

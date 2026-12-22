@@ -125,7 +125,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	struct iosys_map map;
 	size_t copy;
 	int fd, in_fence_fd, out_fd, ret = 0;
-	struct dma_fence *in_fence;
+	struct dma_fence *in_fence, *out_fence;
 	struct sync_file *sync_file;
 	int rpos, gpos, bpos;
 	u32 w, h, fmt;
@@ -215,7 +215,10 @@ out_buf:
 	 * win_data->fence; Samsung's closed hwcomposer waits on it before
 	 * submitting the next frame. Our blit is synchronous into the fbdev
 	 * scanout buffer, so a signaled stub fence is sufficient. */
-	sync_file = sync_file_create(dma_fence_get_stub());
+	out_fence = exynos_decon_get_vsync_fence();
+	sync_file = sync_file_create(out_fence ? out_fence : dma_fence_get_stub());
+	if (out_fence)
+		dma_fence_put(out_fence);
 	if (!sync_file)
 		return -ENOMEM;
 	out_fd = get_unused_fd_flags(O_CLOEXEC);

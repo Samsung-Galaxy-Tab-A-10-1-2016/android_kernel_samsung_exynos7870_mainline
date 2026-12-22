@@ -139,6 +139,67 @@ static ssize_t vsync_show(struct device *dev, struct device_attribute *attr,
 }
 static DEVICE_ATTR_RO(vsync);
 
+/* Stock decon_set_win_config() signals a sw_sync display fence on the
+ * next DECON vsync IRQ. SurfaceFlinger needs that present timestamp for
+ * its FrameTimeline; an immediately signaled stub leaves it in a
+ * ~250ms fallback pacing loop. */
+struct decon_vsync_fence {
+	struct dma_fence base;
+	spinlock_t lock;
+};
+
+static const char *decon_vsync_fence_driver_name(struct dma_fence *fence)
+{
+	return "exynos-decon";
+}
+
+static const char *decon_vsync_fence_timeline_name(struct dma_fence *fence)
+{
+	return "vsync";
+}
+
+static const struct dma_fence_ops decon_vsync_fence_ops = {
+	.get_driver_name = decon_vsync_fence_driver_name,
+	.get_timeline_name = decon_vsync_fence_timeline_name,
+};
+
+static struct dma_fence *decon_pending_fence;
+static DEFINE_SPINLOCK(decon_fence_lock);
+static u64 decon_fence_seq;
+
+struct dma_fence *exynos_decon_get_vsync_fence(void)
+{
+	struct decon_vsync_fence *f;
+	unsigned long flags;
+
+	f = kzalloc(sizeof(*f), GFP_KERNEL);
+	if (!f)
+		return NULL;
+	spin_lock_init(&f->lock);
+	dma_fence_init(&f->base, &decon_vsync_fence_ops, &f->lock, 0,
+			++decon_fence_seq);
+	spin_lock_irqsave(&decon_fence_lock, flags);
+	decon_pending_fence = dma_fence_get(&f->base);
+	spin_unlock_irqrestore(&decon_fence_lock, flags);
+	return &f->base;
+}
+EXPORT_SYMBOL(exynos_decon_get_vsync_fence);
+
+static void decon_signal_vsync_fence(void)
+{
+	struct dma_fence *f;
+	unsigned long flags;
+
+	spin_lock_irqsave(&decon_fence_lock, flags);
+	f = decon_pending_fence;
+	decon_pending_fence = NULL;
+	spin_unlock_irqrestore(&decon_fence_lock, flags);
+	if (f) {
+		dma_fence_signal(f);
+		dma_fence_put(f);
+	}
+}
+
 /* Stock decon_set_vsync_int() refcount: Samsung's closed hwcomposer
  * toggles S3CFB_SET_VSYNC_INT around its vsync poll. Emitting sysfs
  * notifications while disabled desynchronizes its vsync state machine
@@ -906,6 +967,7 @@ static irqreturn_t decon_irq_handler(int irq, void *dev_id)
 
 	if (ctx->legacy_vsync && (val & vblank_bit)) {
 		atomic64_set(&ctx->vsync_ns, ktime_get_ns());
+		decon_signal_vsync_fence();
 		schedule_work(&ctx->vsync_work);
 	}
 
