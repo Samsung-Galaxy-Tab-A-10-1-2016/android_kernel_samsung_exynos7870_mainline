@@ -277,16 +277,19 @@ static const struct drm_panel_funcs panel_funcs = {
 	.get_modes = boe_panel_get_modes,
 };
 
+/* Stock 3.18 hx8279d timing (exynos7870-gtaxl_common.dtsi):
+ * timing,h-porch = <32 120 8>, timing,v-porch = <16 16 4>.
+ * Mismatched porches make DECON assert VCLK_HOLD and stall at ~7Hz. */
 static const struct drm_display_mode default_display_mode = {
-	.clock = 159420,
+	.clock = 159610,
 	.hdisplay = 1200,
-	.hsync_start = 1200 + 80,
-	.hsync_end = 1200 + 80 + 60,
-	.htotal = 1200 + 80 + 60 + 24,
+	.hsync_start = 1200 + 120,
+	.hsync_end = 1200 + 120 + 8,
+	.htotal = 1200 + 120 + 8 + 32,
 	.vdisplay = 1920,
-	.vsync_start = 1920 + 10,
-	.vsync_end = 1920 + 10 + 14,
-	.vtotal = 1920 + 10 + 14 + 4,
+	.vsync_start = 1920 + 16,
+	.vsync_end = 1920 + 16 + 4,
+	.vtotal = 1920 + 16 + 4 + 16,
 };
 
 /* 8 inch */
