@@ -139,12 +139,35 @@ static ssize_t vsync_show(struct device *dev, struct device_attribute *attr,
 }
 static DEVICE_ATTR_RO(vsync);
 
+/* Stock decon_set_vsync_int() refcount: Samsung's closed hwcomposer
+ * toggles S3CFB_SET_VSYNC_INT around its vsync poll. Emitting sysfs
+ * notifications while disabled desynchronizes its vsync state machine
+ * ("Ignoring duplicate VSYNC event") and it falls back to ~250ms waits. */
+static int vsync_refcount;
+static DEFINE_MUTEX(vsync_lock);
+
+void exynos_decon_set_vsync_int(bool active)
+{
+	mutex_lock(&vsync_lock);
+	if (active)
+		vsync_refcount++;
+	else if (vsync_refcount > 0)
+		vsync_refcount--;
+	mutex_unlock(&vsync_lock);
+}
+EXPORT_SYMBOL(exynos_decon_set_vsync_int);
+
 static void decon_vsync_work(struct work_struct *work)
 {
 	struct decon_context *ctx =
 		container_of(work, struct decon_context, vsync_work);
+	bool active;
 
-	if (ctx->legacy_dev)
+	mutex_lock(&vsync_lock);
+	active = vsync_refcount > 0;
+	mutex_unlock(&vsync_lock);
+
+	if (ctx->legacy_dev && active)
 		sysfs_notify(&ctx->legacy_dev->kobj, NULL, "vsync");
 }
 

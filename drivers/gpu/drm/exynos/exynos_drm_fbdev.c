@@ -235,8 +235,13 @@ static int exynos_drm_fb_ioctl(struct fb_info *info, unsigned int cmd,
 			      unsigned long arg)
 {
 	switch (cmd) {
-	case 0x400446ce: /* S3CFB_SET_VSYNC_INT */
+	case 0x400446ce: { /* S3CFB_SET_VSYNC_INT */
+		u32 active;
+		if (copy_from_user(&active, (void __user *)arg, sizeof(active)))
+			return -EFAULT;
+		exynos_decon_set_vsync_int(!!active);
 		return 0;
+	}
 	default:
 		/* S3CFB_WIN_CONFIG (_IOW('F', 209, ...)): Samsung's hwcomposer
 		 * hands the composed framebuffer to DECON as a dma-buf fd. fbdev
