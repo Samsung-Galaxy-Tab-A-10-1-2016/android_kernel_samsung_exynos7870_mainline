@@ -139,7 +139,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	/* TEMP D18: split the per-frame ioctl time */
 	static u64 t_prev_exit;
 	static unsigned int t_n;
-	u64 t0 = ktime_get_ns(), t1, t2, t3, t4;
+	u64 t0 = ktime_get_ns(), t1, t2, t2a, t2b, t2c, t3, t4;
 
 	if (copy_from_user(cfg, arg, sizeof(cfg)))
 		return -EFAULT;
@@ -212,12 +212,15 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 
 	copy = min_t(size_t, (size_t)w * h * 4, info->screen_size);
 	copy = min_t(size_t, copy, dmabuf->size);
+	t2a = ktime_get_ns();
 	exynos_fb_copy_convert(info->screen_buffer, map.vaddr, copy,
 			       rpos, gpos, bpos);
+	t2b = ktime_get_ns();
 	/* Flush cached fbdev buffer so DECON scanout sees the new frame. */
 	if (fbdev_dma_dev && fbdev_dma_size)
 		dma_sync_single_for_device(fbdev_dma_dev, fbdev_dma_addr,
 					   fbdev_dma_size, DMA_TO_DEVICE);
+	t2c = ktime_get_ns();
 
 	t3 = ktime_get_ns();
 	dma_buf_end_cpu_access(dmabuf, DMA_BIDIRECTIONAL);
@@ -255,11 +258,12 @@ out_buf:
 		u64 t5 = ktime_get_ns();
 
 		if (!(t_n++ % 8) || t5 - t0 > 50000000ULL)
-			pr_info("gtaxl-d18: gap %llu us | infence %llu us | vmap+begin %llu us | copy+end %llu us | vunmap %llu us | after %llu us | TOTAL %llu us\n",
+			pr_info("gtaxl-d18: gap %llu us | infence %llu us | vmap+begin %llu us | copy+end %llu us | vunmap %llu us | after %llu us | TOTAL %llu us | D19 copy_only %llu us sync_only %llu us bytes %zu\n",
 				t_prev_exit ? (t0 - t_prev_exit) / 1000 : 0,
 				(t1 - t0) / 1000, (t2 - t1) / 1000,
 				(t3 - t2) / 1000, (t4 - t3) / 1000,
-				(t5 - t4) / 1000, (t5 - t0) / 1000);
+				(t5 - t4) / 1000, (t5 - t0) / 1000,
+				(t2b - t2a) / 1000, (t2c - t2b) / 1000, copy);
 		t_prev_exit = t5;
 	}
 	return 0;
