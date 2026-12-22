@@ -118,12 +118,9 @@ static void exynos_fb_copy_convert(void *dst, const void *src, size_t len,
 static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 {
 	struct dma_buf *dmabuf;
-	struct dma_buf_attachment *attach;
-	struct sg_table *sgt;
-	struct scatterlist *sg;
-	void *src;
-	size_t copy, off = 0;
-	int fd, ret = 0, i;
+	struct iosys_map map;
+	size_t copy;
+	int fd, ret = 0;
 	int rpos, gpos, bpos;
 	u32 w, h, fmt;
 	u8 cfg[1416];
@@ -145,16 +142,15 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	if (IS_ERR(dmabuf))
 		return PTR_ERR(dmabuf);
 
-	attach = dma_buf_attach(dmabuf, info->dev);
-	if (IS_ERR(attach)) {
-		ret = PTR_ERR(attach);
+	/* Use the CPU vmap of the dma-buf pages, not dma_buf_attach() +
+	 * dma_buf_map_attachment(): the latter runs dma_map_sgtable()/unmap on a
+	 * buffer already used by the display pipeline, and the cache sync in
+	 * dma_direct_unmap_sg() faults on an invalid sg_dma_address()
+	 * (dcache_inval_poc_nosync at ffffffffc0000000 -> oops=panic reboot).
+	 */
+	ret = dma_buf_vmap(dmabuf, &map);
+	if (ret)
 		goto out_buf;
-	}
-	sgt = dma_buf_map_attachment(attach, DMA_BIDIRECTIONAL);
-	if (IS_ERR(sgt)) {
-		ret = PTR_ERR(sgt);
-		goto out_attach;
-	}
 
 	/* config[0].src.w/h @ config[0]+116+8 = byte 132 (decon_frame.x,y,w,h) */
 	w = *(u32 *)&cfg[132];
@@ -178,27 +174,12 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	fmt = 6;
 	exynos_fb_fmt_to_pos(fmt, &rpos, &gpos, &bpos);
 
-	/* Note: dma_buf_begin/end_cpu_access() are deliberately NOT used here.
-	 * On this kernel the system-heap begin_cpu_access crashes with a data abort
-	 * (dcache_inval_poc_nosync) when we import via dma_buf_attach(info->dev).
-	 * The dma_buf was mapped with dma_buf_map_attachment(DMA_BIDIRECTIONAL),
-	 * which already gives a coherent CPU mapping via sg_virt(). */
 	copy = min_t(size_t, (size_t)w * h * 4, info->screen_size);
-	for_each_sgtable_sg(sgt, sg, i) {
-		size_t n;
+	copy = min_t(size_t, copy, dmabuf->size);
+	exynos_fb_copy_convert(info->screen_buffer, map.vaddr, copy,
+			       rpos, gpos, bpos);
 
-		src = sg_virt(sg);
-		if (!src || off >= copy)
-			break;
-		n = min_t(size_t, sg->length, copy - off);
-		exynos_fb_copy_convert(info->screen_buffer + off, src, n,
-				       rpos, gpos, bpos);
-		off += n;
-	}
-
-	dma_buf_unmap_attachment(attach, sgt, DMA_BIDIRECTIONAL);
-out_attach:
-	dma_buf_detach(dmabuf, attach);
+	dma_buf_vunmap(dmabuf, &map);
 out_buf:
 	dma_buf_put(dmabuf);
 	return ret;
