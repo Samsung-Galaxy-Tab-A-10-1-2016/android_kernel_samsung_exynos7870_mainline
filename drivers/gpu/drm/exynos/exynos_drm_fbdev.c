@@ -115,63 +115,6 @@ static void exynos_fb_copy_convert(void *dst, const void *src, size_t len,
 	}
 }
 
-/*
- * TEMP diagnostic (D12): where does the content of the scanout buffer change?
- * Logs the first transitions (by pixel value) down column x=100 and x=600 and
- * along row y=960, plus the corner pixels, so the physical panel (rotated?)
- * can be compared with a screencap decoded the same way.
- */
-static void gtaxl_fb_dump_transitions(struct fb_info *info, u32 w, u32 h)
-{
-	const u8 *base = info->screen_buffer;
-	u32 stride = info->fix.line_length;
-	static const u32 cols[] = { 100, 600 };
-	u32 c, y, x, found;
-	char buf[128];
-	int len;
-
-	for (c = 0; c < ARRAY_SIZE(cols); c++) {
-		u32 prev, cur;
-
-		if (cols[c] >= w)
-			continue;
-		prev = *(const u32 *)(base + cols[c] * 4);
-		len = 0;
-		found = 0;
-		for (y = 1; y < h && found < 8; y++) {
-			cur = *(const u32 *)(base + (size_t)y * stride + cols[c] * 4);
-			if (cur != prev) {
-				len += scnprintf(buf + len, sizeof(buf) - len, "%u ", y);
-				prev = cur;
-				found++;
-			}
-		}
-		pr_info("gtaxl-d12: col x=%u first=%08x last=%08x trans_y: %s\n",
-			cols[c],
-			*(const u32 *)(base + cols[c] * 4),
-			*(const u32 *)(base + (size_t)(h - 1) * stride + cols[c] * 4),
-			buf);
-	}
-
-	if (h > 960) {
-		const u8 *row = base + (size_t)960 * stride;
-		u32 prev = *(const u32 *)row, cur;
-
-		len = 0;
-		found = 0;
-		for (x = 1; x < w && found < 8; x++) {
-			cur = *(const u32 *)(row + (size_t)x * 4);
-			if (cur != prev) {
-				len += scnprintf(buf + len, sizeof(buf) - len, "%u ", x);
-				prev = cur;
-				found++;
-			}
-		}
-		pr_info("gtaxl-d12: row y=960 first=%08x trans_x: %s\n",
-			*(const u32 *)row, buf);
-	}
-}
-
 static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 {
 	struct dma_buf *dmabuf;
@@ -275,11 +218,8 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 		static int copied_dbg;
 		/* log every 32nd blit so post-resume frames are visible too */
 		if (copied_dbg++ < 10 || !(copied_dbg % 32))
-		{
 			pr_info("gtaxl-wc: copied=%zu bytes w=%u h=%u fmt=%u r/g/b byte=%d/%d/%d\n",
 				off, w, h, fmt, rpos, gpos, bpos);
-			gtaxl_fb_dump_transitions(info, w, h);
-		}
 	}
 	dma_buf_unmap_attachment(attach, sgt, DMA_BIDIRECTIONAL);
 out_attach:
