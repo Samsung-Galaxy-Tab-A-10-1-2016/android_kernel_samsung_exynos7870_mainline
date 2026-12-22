@@ -10,7 +10,11 @@
 
 #include <linux/fb.h>
 #include <linux/dma-buf.h>
+#include <linux/dma-fence.h>
+#include <linux/fdtable.h>
+#include <linux/file.h>
 #include <linux/scatterlist.h>
+#include <linux/sync_file.h>
 
 #include <drm/drm_crtc_helper.h>
 #include <drm/drm_drv.h>
@@ -120,7 +124,9 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	struct dma_buf *dmabuf;
 	struct iosys_map map;
 	size_t copy;
-	int fd, ret = 0;
+	int fd, in_fence_fd, out_fd, ret = 0;
+	struct dma_fence *in_fence;
+	struct sync_file *sync_file;
 	int rpos, gpos, bpos;
 	u32 w, h, fmt;
 	u8 cfg[1416];
@@ -134,6 +140,15 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 
 	/* The closed hwcomposer's win_config layout differs from stock decon.h:
 	 * the live dmabuf fd is at byte 16 (fd12 is always 0). */
+	in_fence_fd = *(int *)&cfg[0];
+	if (in_fence_fd >= 0) {
+		in_fence = sync_file_get_fence(in_fence_fd);
+		if (in_fence) {
+			dma_fence_wait(in_fence, false);
+			dma_fence_put(in_fence);
+		}
+	}
+
 	fd = *(int *)&cfg[16];
 	if (fd < 0)
 		return 0;
@@ -193,7 +208,27 @@ out_vunmap:
 	dma_buf_vunmap(dmabuf, &map);
 out_buf:
 	dma_buf_put(dmabuf);
-	return ret;
+	if (ret)
+		return ret;
+
+	/* Stock decon_set_win_config() returns a display release fence in
+	 * win_data->fence; Samsung's closed hwcomposer waits on it before
+	 * submitting the next frame. Our blit is synchronous into the fbdev
+	 * scanout buffer, so a signaled stub fence is sufficient. */
+	sync_file = sync_file_create(dma_fence_get_stub());
+	if (!sync_file)
+		return -ENOMEM;
+	out_fd = get_unused_fd_flags(O_CLOEXEC);
+	if (out_fd < 0) {
+		fput(sync_file->file);
+		return out_fd;
+	}
+	fd_install(out_fd, sync_file->file);
+	if (copy_to_user(arg, &out_fd, sizeof(out_fd))) {
+		close_fd(out_fd);
+		return -EFAULT;
+	}
+	return 0;
 }
 
 static int exynos_drm_fb_ioctl(struct fb_info *info, unsigned int cmd,
