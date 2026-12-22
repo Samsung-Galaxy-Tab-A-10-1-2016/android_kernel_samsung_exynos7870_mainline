@@ -319,8 +319,8 @@
 			required-opps = <&dmc_opp_902200000>;
 		};
 
-		/* gtaxllte CPU OC: ROM cl0/cl1_dvfs_table steps
-		 * (1690/1794/1924/2002 MHz), using the ROM's maximum CPU voltage
+		/* gtaxllte CPU OC: matches Lineage cl1_max_support_idx=3
+		 * (1690 MHz operational cap), using the ROM's maximum voltage
 		 * (1268750 uV), no VDD raise; thermal throttling unchanged. */
 		opp-1690000000 {
 			opp-hz = /bits/ 64 <1690000000>;
@@ -329,26 +329,8 @@
 			required-opps = <&dmc_opp_902200000>;
 		};
 
-		opp-1794000000 {
-			opp-hz = /bits/ 64 <1794000000>;
-			opp-microvolt = <1268750 1268750 1268750>;
-			clock-latency-ns = <100000>;
-			required-opps = <&dmc_opp_902200000>;
-		};
 
-		opp-1924000000 {
-			opp-hz = /bits/ 64 <1924000000>;
-			opp-microvolt = <1268750 1268750 1268750>;
-			clock-latency-ns = <100000>;
-			required-opps = <&dmc_opp_902200000>;
-		};
 
-		opp-2002000000 {
-			opp-hz = /bits/ 64 <2002000000>;
-			opp-microvolt = <1268750 1268750 1268750>;
-			clock-latency-ns = <100000>;
-			required-opps = <&dmc_opp_902200000>;
-		};
 	};
 
 	cluster1_opp_table: opp-table-1 {
@@ -446,8 +428,8 @@
 			required-opps = <&dmc_opp_902200000>;
 		};
 
-		/* gtaxllte CPU OC: ROM cl0/cl1_dvfs_table steps
-		 * (1690/1794/1924/2002 MHz), using the ROM's maximum CPU voltage
+		/* gtaxllte CPU OC: matches Lineage cl1_max_support_idx=3
+		 * (1690 MHz operational cap), using the ROM's maximum voltage
 		 * (1268750 uV), no VDD raise; thermal throttling unchanged. */
 		opp-1690000000 {
 			opp-hz = /bits/ 64 <1690000000>;
@@ -456,26 +438,8 @@
 			required-opps = <&dmc_opp_902200000>;
 		};
 
-		opp-1794000000 {
-			opp-hz = /bits/ 64 <1794000000>;
-			opp-microvolt = <1268750 1268750 1268750>;
-			clock-latency-ns = <100000>;
-			required-opps = <&dmc_opp_902200000>;
-		};
 
-		opp-1924000000 {
-			opp-hz = /bits/ 64 <1924000000>;
-			opp-microvolt = <1268750 1268750 1268750>;
-			clock-latency-ns = <100000>;
-			required-opps = <&dmc_opp_902200000>;
-		};
 
-		opp-2002000000 {
-			opp-hz = /bits/ 64 <2002000000>;
-			opp-microvolt = <1268750 1268750 1268750>;
-			clock-latency-ns = <100000>;
-			required-opps = <&dmc_opp_902200000>;
-		};
 	};
 
 	oscclk: oscclk {
@@ -518,24 +482,6 @@
 
 		opp-1001000000 {
 			opp-hz = /bits/ 64 <1001000000>;
-			opp-microvolt = <1006250 1006250 1006250>;
-		};
-
-		/* gtaxllte GPU OC: ROM gpu_dvfs_table steps (1144/1248/1300),
-		 * nearest exact PLL rates on 26 MHz XO; same max OPP voltage as
-		 * opp-1001000000, no VDD raise, thermal throttling unchanged. */
-		opp-1144000000 {
-			opp-hz = /bits/ 64 <1144000000>;
-			opp-microvolt = <1006250 1006250 1006250>;
-		};
-
-		opp-1248000000 {
-			opp-hz = /bits/ 64 <1248000000>;
-			opp-microvolt = <1006250 1006250 1006250>;
-		};
-
-		opp-1300000000 {
-			opp-hz = /bits/ 64 <1300000000>;
 			opp-microvolt = <1006250 1006250 1006250>;
 		};
 	};

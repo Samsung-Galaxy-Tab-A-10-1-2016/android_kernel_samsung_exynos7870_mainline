@@ -1634,11 +1634,6 @@ static const unsigned long g3d_clk_regs[] __initconst = {
 };
 
 static const struct samsung_pll_rate_table g3d_pll_rates[] __initconst = {
-	/* gtaxllte GPU OC: ROM gpu_dvfs_table steps (1144/1248/1300 MHz),
-	 * nearest exact PLL rates on 26 MHz XO. Same max OPP voltage. */
-	PLL_35XX_RATE(26 * MHZ, 1300000000U, 150, 3, 0),
-	PLL_35XX_RATE(26 * MHZ, 1248000000U, 144, 3, 0),
-	PLL_35XX_RATE(26 * MHZ, 1144000000U, 132, 3, 0),
 	PLL_35XX_RATE(26 * MHZ, 1001000000U, 154, 4, 0),
 	PLL_35XX_RATE(26 * MHZ, 845000000U, 130, 4, 0),
 	PLL_35XX_RATE(26 * MHZ, 728000000U, 112, 4, 0),
