@@ -129,11 +129,8 @@ struct samsung_dsim {
 	u32 mpll_ctrl1;
 	u32 mpll_ctrl2;
 	bool phy_vreg;
-	/* TEMP diagnostics */
-	unsigned long diag_init_jiffies;
-	unsigned int diag_pkts;
-	bool diag_dumped;
-	bool diag_decon_halted;
+	/* DECON video is halted while the panel init burst runs (Exynos7870) */
+	bool decon_halted;
 	int state;
 	struct drm_property *brightness;
 	struct completion completed;

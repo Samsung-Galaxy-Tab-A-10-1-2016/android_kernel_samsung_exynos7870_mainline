@@ -1424,94 +1424,6 @@ static void samsung_dsim_force_bta(struct samsung_dsim *dsi)
 #define DSIM7870_PL_FULL	BIT(9)
 #define DSIM7870_PH_EMPTY	BIT(10)
 
-static void samsung_dsim_diag_dump_ext(struct samsung_dsim *dsi, const char *tag);
-
-/* TEMP diagnostic: dump the whole DSIM SFR window, 4 registers per line */
-static void samsung_dsim_diag_dump(struct samsung_dsim *dsi, const char *tag)
-{
-	unsigned int off;
-
-	dev_info(dsi->dev, "dsim regs [%s] state %#x mode_flags %#lx pkts %u t+%ums\n",
-		 tag, dsi->state, (unsigned long)dsi->mode_flags, dsi->diag_pkts,
-		 jiffies_to_msecs(jiffies - dsi->diag_init_jiffies));
-	for (off = 0; off < 0xb0; off += 16)
-		dev_info(dsi->dev, "dsim regs [%s] +%02x: %08x %08x %08x %08x\n",
-			 tag, off,
-			 readl(dsi->reg_base + off), readl(dsi->reg_base + off + 4),
-			 readl(dsi->reg_base + off + 8), readl(dsi->reg_base + off + 12));
-	samsung_dsim_diag_dump_ext(dsi, tag);
-}
-
-/*
- * TEMP diagnostic (E1): registers outside the DSIM SFR window that decide
- * whether the DSIM can drain its SFR FIFOs. Read-only.
- *
- * Only registers that are KNOWN to be readable are touched: the offsets
- * below are exactly the CMU_DISPAUD registers the clock driver saves and
- * restores around suspend (dispaud_clk_regs[]), the PMU MIPI PHY control
- * registers the PHY driver accesses, and the two DISP sysreg words. Reading
- * unimplemented holes inside a CMU/PMU window raises a synchronous external
- * abort (the first E1 build died on CMU_DISPAUD +0x104..0x10c). Remove with
- * the other GTAXL debug.
- */
-static const u16 diag_cmu_dispaud_offs[] = {
-	0x000, 0x0c0, 0x100, 0x1c0, 0x1c4, 0x200, 0x204, 0x210, 0x214, 0x218,
-	0x21c, 0x220, 0x224, 0x228, 0x22c, 0x400, 0x404, 0x408, 0x40c, 0x410,
-	0x810, 0x814, 0x81c, 0x820, 0x82c, 0x830, 0x834, 0x838, 0x83c, 0x840,
-};
-
-static void samsung_dsim_diag_list(struct samsung_dsim *dsi, const char *tag,
-				   const char *name, void __iomem *base,
-				   const u16 *offs, unsigned int n)
-{
-	unsigned int i;
-
-	for (i = 0; i < n; i++)
-		dev_info(dsi->dev, "dsim ext [%s] %s +%04x: %08x\n",
-			 tag, name, offs[i], readl(base + offs[i]));
-}
-
-static void samsung_dsim_diag_dump_ext(struct samsung_dsim *dsi, const char *tag)
-{
-	static const u16 pmu_offs[] = { 0x70c, 0x714 };
-	static const u16 sys_offs[] = { 0x00, 0x0c };
-	const struct samsung_dsim_driver_data *dd = dsi->driver_data;
-	void __iomem *base;
-	unsigned int i;
-
-	for (i = 0; i < dd->num_clks; i++)
-		dev_info(dsi->dev, "dsim ext [%s] clk %s rate %lu\n", tag,
-			 dd->clk_data[i].id, clk_get_rate(dd->clk_data[i].clk));
-
-	for (i = 0xb0; i < 0x100; i += 16)
-		dev_info(dsi->dev, "dsim ext [%s] DSIM +%02x: %08x %08x %08x %08x\n",
-			 tag, i,
-			 readl(dsi->reg_base + i), readl(dsi->reg_base + i + 4),
-			 readl(dsi->reg_base + i + 8), readl(dsi->reg_base + i + 12));
-
-	base = ioremap(0x148d0000, 0x1000);
-	if (base) {
-		samsung_dsim_diag_list(dsi, tag, "CMU_DISPAUD", base,
-				       diag_cmu_dispaud_offs,
-				       ARRAY_SIZE(diag_cmu_dispaud_offs));
-		iounmap(base);
-	}
-
-	base = ioremap(0x10480000, 0x1000);
-	if (base) {
-		samsung_dsim_diag_list(dsi, tag, "PMU", base, pmu_offs,
-				       ARRAY_SIZE(pmu_offs));
-		iounmap(base);
-	}
-
-	base = ioremap(0x148f1000, 0x10);
-	if (base) {
-		samsung_dsim_diag_list(dsi, tag, "DISP_SYSREG", base, sys_offs,
-				       ARRAY_SIZE(sys_offs));
-		iounmap(base);
-	}
-}
-
 static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 {
 	u32 reg;
@@ -1537,7 +1449,7 @@ static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 	ret = read_poll_timeout(samsung_dsim_read, reg,
 				(reg & DSIM7870_PH_EMPTY) &&
 				!(need_pl && (reg & DSIM7870_PL_FULL)),
-				5, 17 * USEC_PER_MSEC, false, dsi,
+				5, 50 * USEC_PER_MSEC, false, dsi,
 				DSIM_FIFOCTRL_REG);
 	if (ret) {
 		u32 fc;
@@ -1548,11 +1460,6 @@ static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 				    samsung_dsim_read(dsi, DSIM_LINK_STATUS_REG),
 				    samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG),
 				    samsung_dsim_read(dsi, DSIM_PLLCTRL_REG));
-
-		if (!dsi->diag_dumped) {
-			dsi->diag_dumped = true;
-			samsung_dsim_diag_dump(dsi, "first-fifo-timeout");
-		}
 
 		/* Stock recovery: pulse INIT_SFR (FIFOCTRL bit 1) so one stuck
 		 * header does not block every following command. The stock driver
@@ -1587,23 +1494,9 @@ static void samsung_dsim_send_to_fifo(struct samsung_dsim *dsi,
 	if (length > DSI_TX_FIFO_SIZE)
 		length = DSI_TX_FIFO_SIZE;
 
-	if (driver_data->fifoctrl_exynos7870) {
-		if (first)
-			dsi->diag_pkts++;
-
-		/* TEMP diagnostic (E2): first 4 packets after EVERY init */
-		if (first && dsi->diag_pkts <= 4)
-			dev_info(dev, "dsim pkt%u pre: hdr %4ph plen %zu flags %#x state %#x FIFO %08x INT %08x DPHY %08x LINK %08x ESC %08x\n",
-				 dsi->diag_pkts, pkt->header, pkt->payload_length,
-				 xfer->flags, dsi->state,
-				 samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG),
-				 samsung_dsim_read(dsi, DSIM_INTSRC_REG),
-				 samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG),
-				 samsung_dsim_read(dsi, DSIM_LINK_STATUS_REG),
-				 samsung_dsim_read(dsi, DSIM_ESCMODE_REG));
-		if (samsung_dsim_7870_wait_fifo(dsi, length > 0))
-			return;
-	}
+	if (driver_data->fifoctrl_exynos7870 &&
+	    samsung_dsim_7870_wait_fifo(dsi, length > 0))
+		return;
 
 	xfer->tx_done += length;
 
@@ -1648,22 +1541,6 @@ static void samsung_dsim_send_to_fifo(struct samsung_dsim *dsi,
 	}
 
 	samsung_dsim_write(dsi, DSIM_PKTHDR_REG, reg);
-
-	/* TEMP diagnostic (E2): does the header drain after the write? */
-	if (driver_data->fifoctrl_exynos7870 && dsi->diag_pkts <= 4) {
-		u32 f0, i0, f1, f2;
-
-		f0 = samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG);
-		udelay(200);
-		f1 = samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG);
-		usleep_range(5000, 6000);
-		f2 = samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG);
-		i0 = samsung_dsim_read(dsi, DSIM_INTSRC_REG);
-		dev_info(dev, "dsim pkt%u post: FIFO now %08x +200us %08x +5ms %08x INT %08x ESC %08x DPHY %08x\n",
-			 dsi->diag_pkts, f0, f1, f2, i0,
-			 samsung_dsim_read(dsi, DSIM_ESCMODE_REG),
-			 samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG));
-	}
 
 	if (xfer->flags & MIPI_DSI_MSG_REQ_ACK)
 		samsung_dsim_force_bta(dsi);
@@ -1946,15 +1823,21 @@ static void samsung_dsim_disable_irq(struct samsung_dsim *dsi)
 }
 
 /*
- * TEMP experiment (D11): halt the DECON video stream while the panel init is
- * sent and restart it right before the DSIM video output is switched on.
+ * Exynos7870: the DECON must not stream video into the DSIM while the panel
+ * init commands are sent. The SFR header FIFO only drains in the video
+ * blanking window; with the stream running during init, every command stalled
+ * (14.4 s after resume instead of ~0.3 s). Halt it for the init burst and
+ * restart it right before the video output is switched on.
  * DECON VIDCON0 (0x14830000 + 0x00): ENVID bit1, ENVID_F bit0;
  * DECON_UPDATE (+0x710): STANDALONE_F bit0.
+ *
+ * FIXME: this pokes the DECON registers directly; it should become a proper
+ * DSIM <-> DECON ordering hook.
  */
-static void samsung_dsim_d11_decon(struct samsung_dsim *dsi, bool run)
+static void samsung_dsim_decon_video(struct samsung_dsim *dsi, bool run)
 {
 	void __iomem *d = ioremap(0x14830000, 0x1000);
-	u32 v, v2;
+	u32 v;
 
 	if (!d)
 		return;
@@ -1967,11 +1850,8 @@ static void samsung_dsim_d11_decon(struct samsung_dsim *dsi, bool run)
 		writel(readl(d + 0x710) | 1, d + 0x710);
 		msleep(40);
 	}
-	v2 = readl(d);
-	dev_info(dsi->dev, "D11 decon %s: VIDCON0 %08x -> %08x\n",
-		 run ? "restart" : "halt", v, v2);
 	iounmap(d);
-	dsi->diag_decon_halted = !run;
+	dsi->decon_halted = !run;
 }
 
 static int samsung_dsim_init(struct samsung_dsim *dsi)
@@ -1983,7 +1863,7 @@ static int samsung_dsim_init(struct samsung_dsim *dsi)
 		return 0;
 
 	if (driver_data->fifoctrl_exynos7870)
-		samsung_dsim_d11_decon(dsi, false);
+		samsung_dsim_decon_video(dsi, false);
 
 	samsung_dsim_reset(dsi);
 	samsung_dsim_enable_irq(dsi);
@@ -2002,14 +1882,9 @@ static int samsung_dsim_init(struct samsung_dsim *dsi)
 	samsung_dsim_set_phy_ctrl(dsi);
 	samsung_dsim_init_link(dsi);
 
-	/*
-	 * Exynos7870: program the video-mode porches/resolution here, before the
-	 * first DCS transfer, instead of waiting for atomic_enable(). After a
-	 * suspend/resume the display controller is already generating frames, but
-	 * without these registers the DSIM never completes a FRAME_DONE, the SFR
-	 * header FIFO does not drain and every panel init command has to be
-	 * flushed with INIT_SFR, so the panel never receives the init sequence.
-	 * atomic_enable() writes the same values again later — harmless.
+	/* Exynos7870: program the video-mode porches/resolution before the first
+	 * DCS transfer instead of waiting for atomic_enable(). Validated together
+	 * with the DECON halt; not proven to be needed on its own.
 	 */
 	if (driver_data->fifoctrl_exynos7870 &&
 	    (dsi->mode_flags & MIPI_DSI_MODE_VIDEO))
@@ -2032,34 +1907,10 @@ static int samsung_dsim_init(struct samsung_dsim *dsi)
 			dsi->state |= DSIM_STATE_CMD_LPM;
 		else
 			dsi->state &= ~DSIM_STATE_CMD_LPM;
-
-		dev_info(dsi->dev,
-			 "dsim init: CMD_LPM synced from HW (ESC %08x state %#x)\n",
-			 esc, dsi->state);
 	}
 
 	if (samsung_dsim_late_hs_clock(dsi))
 		samsung_dsim_set_display_mode(dsi);
-
-	/* TEMP diagnostic (remove with the other GTAXL debug) */
-	if (driver_data->fifoctrl_exynos7870)
-		dev_info(dsi->dev,
-			 "dsim init: PLLCTRL %08x CTRL1 %08x CTRL2 %08x PHYCTRL %08x CLK %08x LINK %08x DPHY %08x hs_clock %u\n",
-			 samsung_dsim_read(dsi, DSIM_PLLCTRL_REG),
-			 readl(dsi->reg_base + DSIM7870_PLL_CTRL1),
-			 readl(dsi->reg_base + DSIM7870_PLL_CTRL2),
-			 samsung_dsim_read(dsi, DSIM_PHYCTRL_REG),
-			 samsung_dsim_read(dsi, DSIM_CLKCTRL_REG),
-			 samsung_dsim_read(dsi, DSIM_LINK_STATUS_REG),
-			 samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG),
-			 dsi->hs_clock);
-
-	if (driver_data->fifoctrl_exynos7870) {
-		dsi->diag_init_jiffies = jiffies;
-		dsi->diag_pkts = 0;
-		dsi->diag_dumped = false;
-		samsung_dsim_diag_dump(dsi, "init-done");
-	}
 
 	dsi->state |= DSIM_STATE_INITIALIZED;
 
@@ -2099,13 +1950,8 @@ static void samsung_dsim_atomic_enable(struct drm_bridge *bridge,
 {
 	struct samsung_dsim *dsi = bridge_to_dsi(bridge);
 
-	if (dsi->driver_data->fifoctrl_exynos7870)
-		dev_info(dsi->dev, "dsim atomic_enable (video on): pkts %u t+%ums\n",
-			 dsi->diag_pkts,
-			 jiffies_to_msecs(jiffies - dsi->diag_init_jiffies));
-
-	if (dsi->diag_decon_halted)
-		samsung_dsim_d11_decon(dsi, true);
+	if (dsi->decon_halted)
+		samsung_dsim_decon_video(dsi, true);
 
 	if (samsung_dsim_late_hs_clock(dsi))
 		samsung_dsim_request_hs_clock(dsi);
@@ -2705,10 +2551,8 @@ static int samsung_dsim_suspend(struct device *dev)
 		samsung_dsim_disable_irq(dsi);
 	}
 
-	/* Do NOT clear DSIM_STATE_CMD_LPM here: the ESCMODE CMD_LPDT_LP hardware
-	 * bit is not restored by the suspend/resume path, so clearing only the
-	 * software copy makes send_to_fifo() compute NEQV() from a stale state
-	 * after resume and leave DCS transfers in slow LP mode. */
+	/* DSIM_STATE_CMD_LPM is deliberately left alone here; samsung_dsim_init()
+	 * re-syncs it from ESCMODE after every reset. */
 	phy_power_off(dsi->phy);
 
 	clk_bulk_disable_unprepare(driver_data->num_clks, driver_data->clk_data);

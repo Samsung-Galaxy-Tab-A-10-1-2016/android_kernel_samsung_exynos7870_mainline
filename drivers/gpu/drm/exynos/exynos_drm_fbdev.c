@@ -132,32 +132,14 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 		return -EFAULT;
 
 	/* config[0].state: 0=disabled 1=color 2=buffer 3=update */
-	{
-		static int dbg;
-		if (dbg++ < 30)
-			pr_info("gtaxl-wc: state[0]=%d state[1]=%d fd12=%d fd16=%d fd20=%d fd24=%d fd28=%d fd32=%d\n",
-				cfg[8], cfg[8+168], *(int *)&cfg[12], *(int *)&cfg[16],
-				*(int *)&cfg[20], *(int *)&cfg[24], *(int *)&cfg[28], *(int *)&cfg[32]);
-	}
 	if (cfg[8] != 2)
 		return 0;
 
 	/* The closed hwcomposer's win_config layout differs from stock decon.h:
-	 * trace shows the live dmabuf fd at byte 16 (fd12 is always 0).
-	 * Try that first, then the other plausible offsets. */
+	 * the live dmabuf fd is at byte 16 (fd12 is always 0). */
 	fd = *(int *)&cfg[16];
 	if (fd < 0)
 		return 0;
-	{
-		static int fdbg;
-		if (fdbg++ < 3) {
-			int k;
-			pr_info("gtaxl-fds:");
-			for (k = 8; k < 180; k += 4)
-				pr_cont(" %d:%d", k, *(int *)&cfg[k]);
-			pr_cont("\n");
-		}
-	}
 
 	dmabuf = dma_buf_get(fd);
 	if (IS_ERR(dmabuf))
@@ -214,13 +196,6 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 		off += n;
 	}
 
-	{
-		static int copied_dbg;
-		/* log every 32nd blit so post-resume frames are visible too */
-		if (copied_dbg++ < 10 || !(copied_dbg % 32))
-			pr_info("gtaxl-wc: copied=%zu bytes w=%u h=%u fmt=%u r/g/b byte=%d/%d/%d\n",
-				off, w, h, fmt, rpos, gpos, bpos);
-	}
 	dma_buf_unmap_attachment(attach, sgt, DMA_BIDIRECTIONAL);
 out_attach:
 	dma_buf_detach(dmabuf, attach);
