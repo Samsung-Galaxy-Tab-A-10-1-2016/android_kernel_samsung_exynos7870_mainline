@@ -318,6 +318,44 @@
 			clock-latency-ns = <100000>;
 			required-opps = <&dmc_opp_902200000>;
 		};
+
+		/* gtaxllte CPU OC: ROM cl0/cl1_dvfs_table steps (1690/1794/1924/2002)
+		 * plus one extra 2080 MHz step. Uses the ROM's maximum CPU voltage
+		 * (1268750 uV), no VDD raise; thermal throttling unchanged. */
+		opp-1690000000 {
+			opp-hz = /bits/ 64 <1690000000>;
+			opp-microvolt = <1268750 1268750 1268750>;
+			clock-latency-ns = <100000>;
+			required-opps = <&dmc_opp_902200000>;
+		};
+
+		opp-1794000000 {
+			opp-hz = /bits/ 64 <1794000000>;
+			opp-microvolt = <1268750 1268750 1268750>;
+			clock-latency-ns = <100000>;
+			required-opps = <&dmc_opp_902200000>;
+		};
+
+		opp-1924000000 {
+			opp-hz = /bits/ 64 <1924000000>;
+			opp-microvolt = <1268750 1268750 1268750>;
+			clock-latency-ns = <100000>;
+			required-opps = <&dmc_opp_902200000>;
+		};
+
+		opp-2002000000 {
+			opp-hz = /bits/ 64 <2002000000>;
+			opp-microvolt = <1268750 1268750 1268750>;
+			clock-latency-ns = <100000>;
+			required-opps = <&dmc_opp_902200000>;
+		};
+
+		opp-2080000000 {
+			opp-hz = /bits/ 64 <2080000000>;
+			opp-microvolt = <1268750 1268750 1268750>;
+			clock-latency-ns = <100000>;
+			required-opps = <&dmc_opp_902200000>;
+		};
 	};
 
 	cluster1_opp_table: opp-table-1 {
@@ -414,6 +452,44 @@
 			clock-latency-ns = <100000>;
 			required-opps = <&dmc_opp_902200000>;
 		};
+
+		/* gtaxllte CPU OC: ROM cl0/cl1_dvfs_table steps (1690/1794/1924/2002)
+		 * plus one extra 2080 MHz step. Uses the ROM's maximum CPU voltage
+		 * (1268750 uV), no VDD raise; thermal throttling unchanged. */
+		opp-1690000000 {
+			opp-hz = /bits/ 64 <1690000000>;
+			opp-microvolt = <1268750 1268750 1268750>;
+			clock-latency-ns = <100000>;
+			required-opps = <&dmc_opp_902200000>;
+		};
+
+		opp-1794000000 {
+			opp-hz = /bits/ 64 <1794000000>;
+			opp-microvolt = <1268750 1268750 1268750>;
+			clock-latency-ns = <100000>;
+			required-opps = <&dmc_opp_902200000>;
+		};
+
+		opp-1924000000 {
+			opp-hz = /bits/ 64 <1924000000>;
+			opp-microvolt = <1268750 1268750 1268750>;
+			clock-latency-ns = <100000>;
+			required-opps = <&dmc_opp_902200000>;
+		};
+
+		opp-2002000000 {
+			opp-hz = /bits/ 64 <2002000000>;
+			opp-microvolt = <1268750 1268750 1268750>;
+			clock-latency-ns = <100000>;
+			required-opps = <&dmc_opp_902200000>;
+		};
+
+		opp-2080000000 {
+			opp-hz = /bits/ 64 <2080000000>;
+			opp-microvolt = <1268750 1268750 1268750>;
+			clock-latency-ns = <100000>;
+			required-opps = <&dmc_opp_902200000>;
+		};
 	};
 
 	oscclk: oscclk {
@@ -459,10 +535,26 @@
 			opp-microvolt = <1006250 1006250 1006250>;
 		};
 
-		/* gtaxllte mild GPU overclock: +10.4% over stock, same max
-		 * voltage as opp-1001000000, thermal throttling unchanged. */
-		opp-1105000000 {
-			opp-hz = /bits/ 64 <1105000000>;
+		/* gtaxllte GPU OC: ROM gpu_dvfs_table steps (1144/1248/1300)
+		 * plus one extra 1404 MHz step; same max OPP voltage as
+		 * opp-1001000000, no VDD raise, thermal throttling unchanged. */
+		opp-1144000000 {
+			opp-hz = /bits/ 64 <1144000000>;
+			opp-microvolt = <1006250 1006250 1006250>;
+		};
+
+		opp-1248000000 {
+			opp-hz = /bits/ 64 <1248000000>;
+			opp-microvolt = <1006250 1006250 1006250>;
+		};
+
+		opp-1300000000 {
+			opp-hz = /bits/ 64 <1300000000>;
+			opp-microvolt = <1006250 1006250 1006250>;
+		};
+
+		opp-1404000000 {
+			opp-hz = /bits/ 64 <1404000000>;
 			opp-microvolt = <1006250 1006250 1006250>;
 		};
 	};

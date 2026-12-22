@@ -1634,9 +1634,12 @@ static const unsigned long g3d_clk_regs[] __initconst = {
 };
 
 static const struct samsung_pll_rate_table g3d_pll_rates[] __initconst = {
-	/* gtaxllte mild GPU overclock: +10.4% over the stock 1001 MHz step,
-	 * using the same maximum OPP voltage (no VDD raise). */
-	PLL_35XX_RATE(26 * MHZ, 1105000000U, 170, 4, 0),
+	/* gtaxllte GPU overclock: ROM DVFS steps (1144/1248/1300 MHz)
+	 * plus one extra step (1404 MHz). Same max OPP voltage, no VDD raise. */
+	PLL_35XX_RATE(26 * MHZ, 1404000000U, 162, 3, 0),
+	PLL_35XX_RATE(26 * MHZ, 1300000000U, 150, 3, 0),
+	PLL_35XX_RATE(26 * MHZ, 1248000000U, 144, 3, 0),
+	PLL_35XX_RATE(26 * MHZ, 1144000000U, 132, 3, 0),
 	PLL_35XX_RATE(26 * MHZ, 1001000000U, 154, 4, 0),
 	PLL_35XX_RATE(26 * MHZ, 845000000U, 130, 4, 0),
 	PLL_35XX_RATE(26 * MHZ, 728000000U, 112, 4, 0),
