@@ -252,30 +252,6 @@ static int boe_panel_enable(struct drm_panel *panel)
 	struct panel_info *pinfo = to_panel_info(panel);
 	int ret;
 
-	/* TEMP D19: force a full panel power cycle on every enable (gtaxl).
-	 * The DDI stops answering DCS reads after the display domain cycle;
-	 * re-sending commands alone (D18) was not enough. Restore the ROM's
-	 * dsim_set_panel_power_disable() order: reset asserted, power off,
-	 * then power on + reset pulse before any commands. */
-	if (pinfo->init_in_prepare && pinfo->vdd) {
-		gpiod_set_value(pinfo->reset_gpio, 1);	/* assert reset (active-low) */
-		gpiod_set_value(pinfo->enable_gpio, 0);
-		usleep_range(10000, 11000);
-		regulator_disable(pinfo->vdd);
-		usleep_range(10000, 11000);
-		regulator_enable(pinfo->vdd);
-		usleep_range(10000, 11000);
-		gpiod_set_value(pinfo->enable_gpio, 1);
-		usleep_range(15000, 16000);
-		gpiod_set_value(pinfo->reset_gpio, 0);
-		usleep_range(10000, 11000);
-		gpiod_set_value(pinfo->reset_gpio, 1);
-		usleep_range(10000, 11000);
-		gpiod_set_value(pinfo->reset_gpio, 0);
-		usleep_range(120000, 121000);
-		dev_info(panel->dev, "D19 panel power cycle done\n");
-	}
-
 	if (!pinfo->init_in_prepare) {
 		/* legacy flow: DSI host is enabled now, send the init code */
 		ret = send_mipi_cmds(panel, pinfo->desc->on_cmds);
@@ -298,6 +274,16 @@ static int boe_panel_enable(struct drm_panel *panel)
 	if (ret < 0) {
 		dev_err(panel->dev, "failed to set display on: %d\n", ret);
 		return ret;
+	}
+
+	/* TEMP D18: the ROM (hx8279d_displayon) re-sends SEQ_TABLE_0 after
+	 * display-on, not only once in prepare(). After resume the single
+	 * prepare()-time burst leaves the panel silent (D14/D16: all DCS reads
+	 * ret -110, RXFIFO empty). Re-send the init burst here with the video
+	 * link up. Cold boot keeps the original prepare()-time path intact. */
+	if (pinfo->init_in_prepare) {
+		ret = send_mipi_cmds(panel, pinfo->desc->on_cmds);
+		dev_info(panel->dev, "D18 re-send init after display-on: %d\n", ret);
 	}
 
 	/* T7: 20ms - 21ms */
