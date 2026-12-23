@@ -416,6 +416,11 @@
 	};
 };
 
+/* AP thermistor for battery temperature (stock 3.18: adc-temp = &exynos_adc 1) */
+&adc {
+	status = "okay";
+};
+
 &i2c4 {
 	samsung,i2c-sda-delay = <100>;
 	samsung,i2c-max-bus-freq = <400000>;
@@ -663,6 +668,8 @@
 	fuelgauge@71 {
 		compatible = "sm,sm5703";
 		reg = <0x71>;
+		io-channels = <&adc 1>;
+		io-channel-names = "adc-temp";
 	};
 };
 

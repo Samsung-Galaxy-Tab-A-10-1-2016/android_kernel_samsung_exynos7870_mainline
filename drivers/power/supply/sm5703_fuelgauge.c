@@ -7,6 +7,7 @@
  */
 
 #include <linux/i2c.h>
+#include <linux/iio/consumer.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/power_supply.h>
@@ -21,9 +22,15 @@
 #define SM5703_FG_REG_CURRENT		0x08
 #define SM5703_FG_REG_TEMPERATURE	0x09
 
+#define SM5703_FG_TEMP_MAX	32
+
 struct sm5703_fg_data {
 	struct i2c_client *client;
 	struct power_supply *psy;
+	struct iio_channel *temp_ch;
+	u32 temp_adc[SM5703_FG_TEMP_MAX];
+	int temp_data[SM5703_FG_TEMP_MAX];
+	int temp_len;
 };
 
 static int sm5703_fg_read_word(struct i2c_client *client, u8 reg)
@@ -35,6 +42,38 @@ static int sm5703_fg_read_word(struct i2c_client *client, u8 reg)
 	 * capacity and trigger shutdown,thermal,battery during boot.
 	 */
 	return i2c_smbus_read_word_data(client, reg);
+}
+
+/* Stock 3.18 uses the AP thermistor ADC (adc-temp), not the FG internal
+ * temperature register, for POWER_SUPPLY_PROP_TEMP. Convert raw ADC through
+ * battery,temp_table_adc / battery,temp_table_data (0.1 C units). */
+static int sm5703_fg_get_ap_temp(struct sm5703_fg_data *fg, int *raw_out)
+{
+	int raw, i, temp;
+
+	if (!fg->temp_ch || fg->temp_len < 2)
+		return -ENODEV;
+	if (iio_read_channel_raw(fg->temp_ch, &raw))
+		return -EIO;
+	*raw_out = raw;
+
+	if (raw <= (int)fg->temp_adc[0])
+		return fg->temp_data[0];
+	if (raw >= (int)fg->temp_adc[fg->temp_len - 1])
+		return fg->temp_data[fg->temp_len - 1];
+
+	for (i = 1; i < fg->temp_len; i++) {
+		if (raw <= (int)fg->temp_adc[i]) {
+			int lo = fg->temp_adc[i - 1];
+			int hi = fg->temp_adc[i];
+
+			return fg->temp_data[i - 1] +
+			       ((fg->temp_data[i] - fg->temp_data[i - 1]) *
+				(raw - lo)) / (hi - lo);
+		}
+	}
+	temp = fg->temp_data[fg->temp_len - 1];
+	return temp;
 }
 
 static int sm5703_fg_get_property(struct power_supply *psy,
@@ -101,20 +140,24 @@ static int sm5703_fg_get_property(struct power_supply *psy,
 		return 0;
 	}
 	case POWER_SUPPLY_PROP_TEMP: {
-		int temp;
+		int raw = 0, ap_temp = sm5703_fg_get_ap_temp(fg, &raw);
+		int fg_raw, fg_temp;
 
-		ret = sm5703_fg_read_word(fg->client, SM5703_FG_REG_TEMPERATURE);
-		if (ret < 0)
-			return ret;
-		/* Stock sm5703_get_temperature(): 7 integer + 8 fractional bits,
-		 * sign in bit 15, in tenths of degree C. */
-		temp = ((ret & 0x7f00) >> 8) * 10 + ((ret & 0x00ff) * 10) / 256;
-		if (ret & 0x8000)
-			temp = -temp;
-		val->intval = temp;
-		/* TEMP D21: raw word to compare against 3.18 temperature */
-		pr_info_ratelimited("gtaxl-fg: TEMP raw=0x%04x temp=%d\n",
-				    ret, temp);
+		fg_raw = sm5703_fg_read_word(fg->client,
+					     SM5703_FG_REG_TEMPERATURE);
+		fg_temp = (fg_raw < 0) ? fg_raw :
+			(((fg_raw & 0x7f00) >> 8) * 10 +
+			 ((fg_raw & 0x00ff) * 10) / 256);
+		if (ap_temp >= 0) {
+			val->intval = ap_temp;
+			/* TEMP D21: AP thermistor vs FG internal temperature */
+			pr_info_ratelimited("gtaxl-fg: AP_TEMP adc=%d temp=%d fg_raw=0x%04x fg_temp=%d\n",
+					    raw, ap_temp, fg_raw, fg_temp);
+		} else {
+			val->intval = fg_temp;
+			pr_info_ratelimited("gtaxl-fg: FG_TEMP raw=0x%04x temp=%d (no AP ADC)\n",
+					    fg_raw, fg_temp);
+		}
 		return 0;
 	}
 	case POWER_SUPPLY_PROP_CHARGING_ENABLED: {
@@ -194,6 +237,27 @@ static int sm5703_fg_probe(struct i2c_client *client)
 	dev_id = sm5703_fg_read_word(client, SM5703_FG_REG_DEVICE_ID);
 	if (dev_id < 0)
 		return dev_err_probe(dev, dev_id, "failed to read FG ID\n");
+
+	fg->temp_len = of_property_count_u32_elems(dev->of_node,
+						   "battery,temp_table_adc");
+	if (fg->temp_len > SM5703_FG_TEMP_MAX ||
+	    fg->temp_len != of_property_count_u32_elems(dev->of_node,
+							"battery,temp_table_data"))
+		fg->temp_len = 0;
+	if (fg->temp_len > 0) {
+		of_property_read_u32_array(dev->of_node, "battery,temp_table_adc",
+					   fg->temp_adc, fg->temp_len);
+		of_property_read_u32_array(dev->of_node, "battery,temp_table_data",
+					   (u32 *)fg->temp_data, fg->temp_len);
+	}
+	fg->temp_ch = devm_iio_channel_get(dev, "adc-temp");
+	if (IS_ERR(fg->temp_ch)) {
+		dev_warn(dev, "no adc-temp channel (%ld), using FG temp\n",
+			 PTR_ERR(fg->temp_ch));
+		fg->temp_ch = NULL;
+	}
+	dev_info(dev, "AP temp channel=%s table=%d\n",
+		 fg->temp_ch ? "ok" : "none", fg->temp_len);
 
 	psy_cfg.drv_data = fg;
 	psy_cfg.fwnode = of_fwnode_handle(dev->of_node);
