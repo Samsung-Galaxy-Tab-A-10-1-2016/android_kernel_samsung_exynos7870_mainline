@@ -135,6 +135,7 @@ static int sm5703_chg_probe(struct platform_device *pdev)
 	struct power_supply_config psy_cfg = {};
 	struct sm5703_chg_data *chg;
 	unsigned int reg = 0, st1 = 0, st3 = 0, st5 = 0, cntl = 0, vbus = 0;
+	unsigned int chg2 = 0, chg3 = 0;
 	int ret;
 
 	if (!sm5703 || !sm5703->regmap)
@@ -164,6 +165,15 @@ static int sm5703_chg_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
+	/* Stock sm5703_set_fast_charging_current(): 1000mA -> (1000-100)/50.
+	 * Stock sm5703_set_regulation_voltage(): 4300mV -> (4300-4120)/10. */
+	ret = regmap_write(chg->regmap, SM5703_REG_CHGCNTL2, (1000 - 100) / 50);
+	if (ret)
+		return ret;
+	ret = regmap_write(chg->regmap, SM5703_REG_CHGCNTL3, (4300 - 4120) / 10);
+	if (ret)
+		return ret;
+
 	psy_cfg.drv_data = chg;
 	psy_cfg.fwnode = of_fwnode_handle(dev->of_node);
 
@@ -178,8 +188,10 @@ static int sm5703_chg_probe(struct platform_device *pdev)
 	regmap_read(chg->regmap, SM5703_REG_STATUS5, &st5);
 	regmap_read(chg->regmap, SM5703_REG_CNTL, &cntl);
 	regmap_read(chg->regmap, SM5703_REG_VBUSCNTL, &vbus);
-	pr_info("gtaxl-chg: STATUS1=0x%02x STATUS3=0x%02x STATUS5=0x%02x CNTL=0x%02x VBUSCNTL=0x%02x nCHGEN=%d\n",
-		st1, st3, st5, cntl, vbus, gpiod_get_value(chg->nchgen));
+	regmap_read(chg->regmap, SM5703_REG_CHGCNTL2, &chg2);
+	regmap_read(chg->regmap, SM5703_REG_CHGCNTL3, &chg3);
+	pr_info("gtaxl-chg: STATUS1=0x%02x STATUS3=0x%02x STATUS5=0x%02x CNTL=0x%02x VBUSCNTL=0x%02x CHGCNTL2=0x%02x CHGCNTL3=0x%02x nCHGEN=%d\n",
+		st1, st3, st5, cntl, vbus, chg2, chg3, gpiod_get_value(chg->nchgen));
 
 	return 0;
 }
