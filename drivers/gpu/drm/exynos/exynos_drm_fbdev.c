@@ -140,6 +140,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 {
 	struct dma_buf *dmabuf;
 	struct iosys_map map;
+	const char *exp_name; /* TEMP D20 */
 	size_t copy;
 	int fd, in_fence_fd, out_fd, ret = 0;
 	struct dma_fence *in_fence, *out_fence;
@@ -178,6 +179,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	dmabuf = dma_buf_get(fd);
 	if (IS_ERR(dmabuf))
 		return PTR_ERR(dmabuf);
+	exp_name = dmabuf->exp_name; /* TEMP D20: read before dma_buf_put */
 
 	/* Use the CPU vmap of the dma-buf pages, not dma_buf_attach() +
 	 * dma_buf_map_attachment(): the latter runs dma_map_sgtable()/unmap on a
@@ -269,12 +271,12 @@ out_buf:
 		u64 t5 = ktime_get_ns();
 
 		if (!(t_n++ % 8) || t5 - t0 > 50000000ULL)
-			pr_info("gtaxl-d18: gap %llu us | infence %llu us | vmap+begin %llu us | copy+end %llu us | vunmap %llu us | after %llu us | TOTAL %llu us | D19 copy_only %llu us sync_only %llu us bytes %zu\n",
+			pr_info("gtaxl-d18: gap %llu us | infence %llu us | vmap+begin %llu us | copy+end %llu us | vunmap %llu us | after %llu us | TOTAL %llu us | D19 copy_only %llu us sync_only %llu us bytes %zu heap %s\n",
 				t_prev_exit ? (t0 - t_prev_exit) / 1000 : 0,
 				(t1 - t0) / 1000, (t2 - t1) / 1000,
 				(t3 - t2) / 1000, (t4 - t3) / 1000,
 				(t5 - t4) / 1000, (t5 - t0) / 1000,
-				(t2b - t2a) / 1000, (t2c - t2b) / 1000, copy);
+				(t2b - t2a) / 1000, (t2c - t2b) / 1000, copy, exp_name);
 		t_prev_exit = t5;
 	}
 	return 0;
