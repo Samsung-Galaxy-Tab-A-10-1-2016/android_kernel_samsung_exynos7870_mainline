@@ -139,6 +139,15 @@ static int sm5703_fg_get_property(struct power_supply *psy,
 		ma = ((ret & 0x0700) >> 8) * 1000 + ((ret & 0x00ff) * 1000) / 256;
 		if (ret & 0x8000)
 			ma = -ma;
+		/* TEMP D21c: compare with ROM 3.18 i2c_block_data read */
+		{
+			u8 blk[2] = { 0, 0 };
+			int br = i2c_smbus_read_i2c_block_data(fg->client,
+					SM5703_FG_REG_CURRENT, 2, blk);
+
+			pr_info_ratelimited("gtaxl-fg: CUR word=0x%04x blk=0x%02x%02x blkret=%d ma=%d\n",
+					    ret, blk[0], blk[1], br, ma);
+		}
 		val->intval = ma * 1000;
 		return 0;
 	}
