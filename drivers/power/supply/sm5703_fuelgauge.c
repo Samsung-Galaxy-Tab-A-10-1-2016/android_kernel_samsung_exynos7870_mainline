@@ -49,12 +49,16 @@ static int sm5703_fg_read_word(struct i2c_client *client, u8 reg)
  * battery,temp_table_adc / battery,temp_table_data (0.1 C units). */
 static int sm5703_fg_get_ap_temp(struct sm5703_fg_data *fg, int *raw_out)
 {
-	int raw, i, temp;
+	int raw, i, temp, ret;
 
 	if (!fg->temp_ch || fg->temp_len < 2)
 		return -ENODEV;
-	if (iio_read_channel_raw(fg->temp_ch, &raw))
-		return -EIO;
+	ret = iio_read_channel_raw(fg->temp_ch, &raw);
+	if (ret) {
+		/* TEMP D21b: exact IIO consumer error */
+		pr_info_ratelimited("gtaxl-fg: AP_TEMP iio_read_channel_raw err=%d\n", ret);
+		return ret;
+	}
 	*raw_out = raw;
 
 	if (raw <= (int)fg->temp_adc[0])
