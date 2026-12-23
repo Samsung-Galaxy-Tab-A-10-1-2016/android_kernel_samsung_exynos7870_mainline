@@ -14,9 +14,13 @@
 #include <linux/fdtable.h>
 #include <linux/ktime.h>
 #include <linux/file.h>
+#include <linux/mm.h>
+#include <linux/of.h>
 #include <linux/scatterlist.h>
+#include <linux/vmalloc.h>
 #include <linux/sync_file.h>
 
+#include <asm/cacheflush.h>
 #include <asm/simd.h>
 
 #include <drm/drm_crtc_helper.h>
@@ -136,6 +140,45 @@ static void exynos_fb_copy_convert(void *dst, const void *src, size_t len,
 	}
 }
 
+/*
+ * The composer's buffers come from the "system-uncached" heap, so reading them
+ * through dma_buf_vmap() (Normal-NC) is what limits the blit. The pages also
+ * sit in the cacheable linear map: discard any lines held there, then read
+ * them through it. Nothing is written through the cacheable address and no
+ * new mapping is created. The invalidate must come after the producer is done
+ * (in-fence already waited on). gtaxl only.
+ */
+static bool exynos_fb_copy_convert_cached(void *dst, struct dma_buf *dmabuf,
+					  const void *src, size_t len,
+					  int rpos, int gpos, int bpos)
+{
+#ifdef CONFIG_ARM64
+	size_t off, n;
+
+	if (!of_machine_is_compatible("samsung,gtaxllte") &&
+	    !of_machine_is_compatible("samsung,gtaxlwifi"))
+		return false;
+
+	/* Only this exporter is known to vmap ordinary kernel pages. */
+	if (strcmp(dmabuf->exp_name, "system-uncached") ||
+	    !is_vmalloc_addr(src))
+		return false;
+
+	for (off = 0; off < len; off += n) {
+		unsigned long va;
+
+		n = min_t(size_t, len - off, PAGE_SIZE);
+		va = (unsigned long)page_address(vmalloc_to_page(src + off));
+		dcache_clean_inval_poc(va, va + n);
+		exynos_fb_copy_convert(dst + off, (const void *)va, n,
+				       rpos, gpos, bpos);
+	}
+	return true;
+#else
+	return false;
+#endif
+}
+
 static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 {
 	struct dma_buf *dmabuf;
@@ -226,8 +269,10 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	copy = min_t(size_t, (size_t)w * h * 4, info->screen_size);
 	copy = min_t(size_t, copy, dmabuf->size);
 	t2a = ktime_get_ns();
-	exynos_fb_copy_convert(info->screen_buffer, map.vaddr, copy,
-			       rpos, gpos, bpos);
+	if (!exynos_fb_copy_convert_cached(info->screen_buffer, dmabuf,
+					   map.vaddr, copy, rpos, gpos, bpos))
+		exynos_fb_copy_convert(info->screen_buffer, map.vaddr, copy,
+				       rpos, gpos, bpos);
 	t2b = ktime_get_ns();
 	/* Flush cached fbdev buffer so DECON scanout sees the new frame. */
 	if (fbdev_dma_dev && fbdev_dma_size)
