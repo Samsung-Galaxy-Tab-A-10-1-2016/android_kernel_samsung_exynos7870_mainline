@@ -8,6 +8,7 @@
 
 #include <linux/i2c.h>
 #include <linux/iio/consumer.h>
+#include <linux/iio/types.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/power_supply.h>
@@ -53,12 +54,10 @@ static int sm5703_fg_get_ap_temp(struct sm5703_fg_data *fg, int *raw_out)
 
 	if (!fg->temp_ch || fg->temp_len < 2)
 		return -ENODEV;
+	/* iio_read_channel_raw() returns IIO_VAL_INT (not 0) on success. */
 	ret = iio_read_channel_raw(fg->temp_ch, &raw);
-	if (ret) {
-		/* TEMP D21b: exact IIO consumer error */
-		pr_info_ratelimited("gtaxl-fg: AP_TEMP iio_read_channel_raw err=%d\n", ret);
-		return ret;
-	}
+	if (ret != IIO_VAL_INT)
+		return ret < 0 ? ret : -EINVAL;
 	*raw_out = raw;
 
 	if (raw <= (int)fg->temp_adc[0])
