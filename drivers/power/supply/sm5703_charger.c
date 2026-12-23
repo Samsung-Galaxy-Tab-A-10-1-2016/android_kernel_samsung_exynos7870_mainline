@@ -13,12 +13,15 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/power_supply.h>
+#include <linux/workqueue.h>
 
 struct sm5703_chg_data {
 	struct device *dev;
 	struct regmap *regmap;
 	struct power_supply *psy;
 	struct gpio_desc *nchgen;
+	struct delayed_work monitor_work;
+	unsigned int last_status5;
 };
 
 static int sm5703_chg_get_property(struct power_supply *psy,
@@ -128,6 +131,37 @@ static const struct power_supply_desc sm5703_chg_desc = {
 	.set_property = sm5703_chg_set_property,
 };
 
+/* Notify userspace (health@2.1 / BatteryService) when VBUS appears or goes
+ * away. Stock 3.18 did this via muic/vbus notifiers and sec_battery polling. */
+static void sm5703_chg_monitor(struct work_struct *work)
+{
+	struct sm5703_chg_data *chg = container_of(to_delayed_work(work),
+						    struct sm5703_chg_data,
+						    monitor_work);
+	unsigned int st5 = 0;
+
+	if (!regmap_read(chg->regmap, SM5703_REG_STATUS5, &st5) &&
+	    st5 != chg->last_status5) {
+		chg->last_status5 = st5;
+		struct power_supply *bat = power_supply_get_by_name("battery");
+
+		pr_info("gtaxl-chg: STATUS5=0x%02x changed\n", st5);
+		power_supply_changed(chg->psy);
+		if (bat) {
+			power_supply_changed(bat);
+			power_supply_put(bat);
+		}
+	}
+	schedule_delayed_work(&chg->monitor_work, msecs_to_jiffies(2000));
+}
+
+static void sm5703_chg_remove(struct platform_device *pdev)
+{
+	struct sm5703_chg_data *chg = platform_get_drvdata(pdev);
+
+	cancel_delayed_work_sync(&chg->monitor_work);
+}
+
 static int sm5703_chg_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -193,6 +227,10 @@ static int sm5703_chg_probe(struct platform_device *pdev)
 	pr_info("gtaxl-chg: STATUS1=0x%02x STATUS3=0x%02x STATUS5=0x%02x CNTL=0x%02x VBUSCNTL=0x%02x CHGCNTL2=0x%02x CHGCNTL3=0x%02x nCHGEN=%d\n",
 		st1, st3, st5, cntl, vbus, chg2, chg3, gpiod_get_value(chg->nchgen));
 
+	chg->last_status5 = st5;
+	INIT_DELAYED_WORK(&chg->monitor_work, sm5703_chg_monitor);
+	schedule_delayed_work(&chg->monitor_work, msecs_to_jiffies(2000));
+
 	return 0;
 }
 
@@ -208,6 +246,7 @@ static struct platform_driver sm5703_chg_driver = {
 		.of_match_table = sm5703_chg_of_match,
 	},
 	.probe = sm5703_chg_probe,
+	.remove = sm5703_chg_remove,
 };
 module_platform_driver(sm5703_chg_driver);
 
