@@ -17,6 +17,8 @@
 #include <linux/scatterlist.h>
 #include <linux/sync_file.h>
 
+#include <asm/simd.h>
+
 #include <drm/drm_crtc_helper.h>
 #include <drm/drm_drv.h>
 #include <drm/drm_fb_helper.h>
@@ -28,10 +30,9 @@
 #include "exynos_drm_drv.h"
 #include "exynos_drm_fb.h"
 #include "exynos_drm_fbdev.h"
+#include "exynos_drm_fbdev_neon.h"
 
 #define MAX_CONNECTOR		4
-
-void exynos_fb_copy_xrgb_neon(void *dst, const void *src, size_t len);
 
 /* Cached fbdev scanout buffer: DECON must see the flushed CPU writes. */
 static struct device *fbdev_dma_dev;
@@ -109,21 +110,20 @@ static void exynos_fb_copy_convert(void *dst, const void *src, size_t len,
 
 	if (rpos == 0 && gpos == 1 && bpos == 2) {
 		/* R,G,B,x -> B,G,R,x: swap bytes 0 and 2 */
-		for (k = 0; k < n; k++) {
+		k = 0;
+		if (IS_ENABLED(CONFIG_KERNEL_MODE_NEON)) {
+			size_t bulk = round_down(len, 64);
+
+			scoped_ksimd()
+				exynos_fb_swap_rb_neon(dst, src, bulk);
+			k = bulk / 4;
+		}
+		for (; k < n; k++) {
 			u32 v = s[k];
 
 			d[k] = (v & 0xff00ff00) | ((v & 0xff) << 16) |
 			       ((v >> 16) & 0xff);
 		}
-		return;
-	}
-
-	/* gtaxl fmt=6: [X,R,G,B] -> [B,G,R,0xff]. Scalar loop measured
-	 * ~274ms per 9.2MB frame; NEON helper is in a separate TU
-	 * compiled with FPSIMD enabled. */
-	if (rpos == 1 && gpos == 2 && bpos == 3 &&
-	    IS_ENABLED(CONFIG_KERNEL_MODE_NEON)) {
-		exynos_fb_copy_xrgb_neon(dst, src, len);
 		return;
 	}
 
