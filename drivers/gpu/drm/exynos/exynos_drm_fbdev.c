@@ -186,6 +186,8 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	const char *exp_name; /* TEMP D20 */
 	size_t copy;
 	int fd, in_fence_fd, out_fd, ret = 0;
+	int acq_fd, acq_found = 0;
+	u64 acq_us = 0;
 	struct dma_fence *in_fence, *out_fence;
 	struct sync_file *sync_file;
 	int rpos, gpos, bpos;
@@ -211,6 +213,27 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 		if (in_fence) {
 			dma_fence_wait(in_fence, false);
 			dma_fence_put(in_fence);
+		}
+	}
+
+	/*
+	 * config[0].fence_fd (byte 28) is the producer's acquire fence: the GPU
+	 * may still be rendering the buffer until it signals. cfg[0] above is
+	 * data.fence, which stock decon only writes (the release fence).
+	 */
+	acq_fd = *(int *)&cfg[28];
+	if (acq_fd >= 0) {
+		struct dma_fence *acq = sync_file_get_fence(acq_fd);
+
+		if (acq) {
+			u64 a0 = ktime_get_ns();
+
+			acq_found = 1;
+			if (!dma_fence_wait_timeout(acq, false,
+						    msecs_to_jiffies(1000)))
+				pr_warn_ratelimited("gtaxl: acquire fence timeout\n");
+			acq_us = (ktime_get_ns() - a0) / 1000;
+			dma_fence_put(acq);
 		}
 	}
 
@@ -316,12 +339,13 @@ out_buf:
 		u64 t5 = ktime_get_ns();
 
 		if (!(t_n++ % 8) || t5 - t0 > 50000000ULL)
-			pr_info("gtaxl-d18: gap %llu us | infence %llu us | vmap+begin %llu us | copy+end %llu us | vunmap %llu us | after %llu us | TOTAL %llu us | D19 copy_only %llu us sync_only %llu us bytes %zu heap %s\n",
+			pr_info("gtaxl-d18: gap %llu us | infence %llu us | vmap+begin %llu us | copy+end %llu us | vunmap %llu us | after %llu us | TOTAL %llu us | D19 copy_only %llu us sync_only %llu us bytes %zu heap %s | acq_fd %d found %d acq_wait %llu us\n",
 				t_prev_exit ? (t0 - t_prev_exit) / 1000 : 0,
 				(t1 - t0) / 1000, (t2 - t1) / 1000,
 				(t3 - t2) / 1000, (t4 - t3) / 1000,
 				(t5 - t4) / 1000, (t5 - t0) / 1000,
-				(t2b - t2a) / 1000, (t2c - t2b) / 1000, copy, exp_name);
+				(t2b - t2a) / 1000, (t2c - t2b) / 1000, copy, exp_name,
+				acq_fd, acq_found, acq_us);
 		t_prev_exit = t5;
 	}
 	return 0;
