@@ -8,6 +8,7 @@
 #ifndef __LINUX_MFD_SM5703_H
 #define __LINUX_MFD_SM5703_H
 
+#include <linux/bits.h>
 #include <linux/regmap.h>
 
 /* SM5703 Charger / MFD Registers */
@@ -23,9 +24,18 @@
 #define SM5703_REG_STATUS2		0x09
 #define SM5703_REG_STATUS3		0x0A
 #define SM5703_REG_STATUS4		0x0B
+#define SM5703_REG_STATUS5		0x6B
+
+#define SM5703_STATUS3_CHGON		BIT(0)
+#define SM5703_STATUS3_TOPOFF		BIT(2)
+#define SM5703_STATUS3_DONE		BIT(3)
+#define SM5703_STATUS5_VBUSOK		BIT(5)
+#define SM5703_STATUS5_VBUSUVLO		BIT(6)
+#define SM5703_STATUS5_VBUSOVP		BIT(7)
 
 #define SM5703_REG_CNTL			0x0C
 #define SM5703_REG_VBUSCNTL		0x0D
+#define SM5703_VBUSLIMIT_MASK		0x3F
 #define SM5703_REG_CHGCNTL1		0x0E
 #define SM5703_REG_CHGCNTL2		0x0F
 #define SM5703_REG_CHGCNTL3		0x10

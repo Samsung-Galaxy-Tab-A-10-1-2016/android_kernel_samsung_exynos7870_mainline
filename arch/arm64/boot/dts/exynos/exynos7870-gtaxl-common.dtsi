@@ -406,6 +406,16 @@
 	};
 };
 
+/* SM5703 nCHGEN (gpd1-3): output low enables charging, as on stock 3.18 */
+&pinctrl_top {
+	chg_en: chg-en {
+		samsung,pins = "gpd1-3";
+		samsung,pin-function = <1>;
+		samsung,pin-pud = <0>;
+		samsung,pin-drv = <0>;
+	};
+};
+
 &i2c4 {
 	samsung,i2c-sda-delay = <100>;
 	samsung,i2c-max-bus-freq = <400000>;
@@ -420,6 +430,9 @@
 
 		sm5703-charger {
 			compatible = "siliconmitus,sm5703-charger";
+			pinctrl-names = "default";
+			pinctrl-0 = <&chg_en>;
+			nchgen-gpios = <&gpd1 3 GPIO_ACTIVE_LOW>;
 		};
 
 		sm5703-ldo1 {

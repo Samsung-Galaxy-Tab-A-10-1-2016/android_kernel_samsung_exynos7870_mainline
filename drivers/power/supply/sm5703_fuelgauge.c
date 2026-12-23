@@ -48,6 +48,19 @@ static int sm5703_fg_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_PRESENT:
 		val->intval = 1;
 		return 0;
+	case POWER_SUPPLY_PROP_STATUS:
+	case POWER_SUPPLY_PROP_HEALTH: {
+		struct power_supply *chg_psy = power_supply_get_by_name("sm5703-charger");
+
+		if (!chg_psy)
+			return -ENODEV;
+		ret = power_supply_get_property(chg_psy, psp, val);
+		power_supply_put(chg_psy);
+		return ret;
+	}
+	case POWER_SUPPLY_PROP_TECHNOLOGY:
+		val->intval = POWER_SUPPLY_TECHNOLOGY_LION;
+		return 0;
 	case POWER_SUPPLY_PROP_CAPACITY: {
 		int soc;
 
@@ -99,6 +112,9 @@ static int sm5703_fg_get_property(struct power_supply *psy,
 		if (ret & 0x8000)
 			temp = -temp;
 		val->intval = temp;
+		/* TEMP D21: raw word to compare against 3.18 temperature */
+		pr_info_ratelimited("gtaxl-fg: TEMP raw=0x%04x temp=%d\n",
+				    ret, temp);
 		return 0;
 	}
 	case POWER_SUPPLY_PROP_CHARGING_ENABLED: {
@@ -134,6 +150,9 @@ static int sm5703_fg_set_property(struct power_supply *psy,
 }
 
 static enum power_supply_property sm5703_fg_props[] = {
+	POWER_SUPPLY_PROP_STATUS,
+	POWER_SUPPLY_PROP_HEALTH,
+	POWER_SUPPLY_PROP_TECHNOLOGY,
 	POWER_SUPPLY_PROP_PRESENT,
 	POWER_SUPPLY_PROP_CAPACITY,
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
