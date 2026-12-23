@@ -8,8 +8,6 @@
  *	Seung-Woo Kim <sw0312.kim@samsung.com>
  */
 
-#include <asm/cacheflush.h>
-#include <asm/io.h>
 #include <linux/fb.h>
 #include <linux/dma-buf.h>
 #include <linux/dma-fence.h>
@@ -35,10 +33,10 @@
 
 void exynos_fb_copy_xrgb_neon(void *dst, const void *src, size_t len);
 
-/* Cached CPU alias of the DECON scanout buffer; dcache_clean_poc()
- * makes cached blits visible to DECON (dma_alloc_attrs is MT_NORMAL_NC). */
-static void *fbdev_cached;
-static size_t fbdev_cached_size;
+/* Cached fbdev scanout buffer: DECON must see the flushed CPU writes. */
+static struct device *fbdev_dma_dev;
+static dma_addr_t fbdev_dma_addr;
+static size_t fbdev_dma_size;
 
 static int exynos_drm_fb_mmap(struct fb_info *info, struct vm_area_struct *vma)
 {
@@ -229,10 +227,10 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	exynos_fb_copy_convert(info->screen_buffer, map.vaddr, copy,
 			       rpos, gpos, bpos);
 	t2b = ktime_get_ns();
-	/* Flush cached CPU alias so DECON scanout sees the new frame. */
-	if (fbdev_cached && fbdev_cached_size)
-		dcache_clean_poc((unsigned long)fbdev_cached,
-				 (unsigned long)fbdev_cached + fbdev_cached_size);
+	/* Flush cached fbdev buffer so DECON scanout sees the new frame. */
+	if (fbdev_dma_dev && fbdev_dma_size)
+		dma_sync_single_for_device(fbdev_dma_dev, fbdev_dma_addr,
+					   fbdev_dma_size, DMA_TO_DEVICE);
 	t2c = ktime_get_ns();
 
 	t3 = ktime_get_ns();
@@ -340,7 +338,7 @@ static int exynos_drm_fbdev_update(struct drm_fb_helper *helper,
 	offset += fbi->var.yoffset * fb->pitches[0];
 
 	fbi->flags |= FBINFO_VIRTFB;
-	fbi->screen_buffer = fbdev_cached + offset;
+	fbi->screen_buffer = exynos_gem->kvaddr + offset;
 	fbi->screen_size = size;
 	fbi->fix.smem_len = size;
 
@@ -372,18 +370,14 @@ int exynos_drm_fbdev_driver_fbdev_probe(struct drm_fb_helper *helper,
 
 	size = mode_cmd.pitches[0] * mode_cmd.height;
 
-	exynos_gem = exynos_drm_gem_create(dev, EXYNOS_BO_WC, size, true);
+	/* Cached mapping: 9.2MB CPU blits into WC memory ran at ~34MB/s
+	 * (~272ms/frame -> 3.5fps). Cached + explicit DMA sync fixes it. */
+	exynos_gem = exynos_drm_gem_create(dev, EXYNOS_BO_CACHABLE, size, true);
 	if (IS_ERR(exynos_gem))
 		return PTR_ERR(exynos_gem);
-	/* dma_alloc_attrs maps MT_NORMAL_NC on arm64 regardless of
-	 * EXYNOS_BO_WC, so CPU blits ran at ~34MB/s (272ms/frame).
-	 * Map a cached alias and flush to PoC before DECON scanout. */
-	fbdev_cached = __ioremap_prot(exynos_gem->dma_addr, size, PAGE_KERNEL);
-	if (!fbdev_cached) {
-		ret = -ENOMEM;
-		goto err_destroy_gem;
-	}
-	fbdev_cached_size = size;
+	fbdev_dma_dev = to_dma_dev(dev);
+	fbdev_dma_addr = exynos_gem->dma_addr;
+	fbdev_dma_size = size;
 
 	helper->fb =
 		exynos_drm_framebuffer_init(dev,
