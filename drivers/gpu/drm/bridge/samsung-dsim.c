@@ -1860,6 +1860,46 @@ static void samsung_dsim_decon_video(struct samsung_dsim *dsi, bool run)
 	dsi->decon_halted = !run;
 }
 
+/* TEMP D24: DSIM and DECON state after each enable (7870 only, read-only) */
+static void samsung_dsim_d24_dump(struct samsung_dsim *dsi, const char *tag)
+{
+	void __iomem *d = ioremap(0x14830000, 0x1000);
+
+	dev_info(dsi->dev,
+		 "gtaxl-d24 %s: state %#x link %#x dphy %#x clk %#x esc %#x resol %#x vp %#x hp %#x sync %#x cfg %#x intsrc %#x intmsk %#x sfr %#x fifo %#x\n",
+		 tag, (unsigned int)dsi->state,
+		 samsung_dsim_read(dsi, DSIM_LINK_STATUS_REG),
+		 samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG),
+		 samsung_dsim_read(dsi, DSIM_CLKCTRL_REG),
+		 samsung_dsim_read(dsi, DSIM_ESCMODE_REG),
+		 samsung_dsim_read(dsi, DSIM_MDRESOL_REG),
+		 samsung_dsim_read(dsi, DSIM_MVPORCH_REG),
+		 samsung_dsim_read(dsi, DSIM_MHPORCH_REG),
+		 samsung_dsim_read(dsi, DSIM_MSYNC_REG),
+		 samsung_dsim_read(dsi, DSIM_CONFIG_REG),
+		 samsung_dsim_read(dsi, DSIM_INTSRC_REG),
+		 samsung_dsim_read(dsi, DSIM_INTMSK_REG),
+		 samsung_dsim_read(dsi, DSIM_SFRCTRL_REG),
+		 samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG));
+	if (!d)
+		return;
+	dev_info(dsi->dev,
+		 "gtaxl-d24 %s: vidcon0 %#x vidoutcon0 %#x vclk %#x/%#x/%#x vidcon1 %#x vidt %#x %#x %#x %#x %#x wincon0 %#x\n",
+		 tag, readl(d), readl(d + 0x4), readl(d + 0x10),
+		 readl(d + 0x14), readl(d + 0x18), readl(d + 0x600),
+		 readl(d + 0x610), readl(d + 0x614), readl(d + 0x618),
+		 readl(d + 0x61c), readl(d + 0x620), readl(d + 0x50));
+	iounmap(d);
+}
+
+static void samsung_dsim_d24_work(struct work_struct *work)
+{
+	struct samsung_dsim *dsi = container_of(to_delayed_work(work),
+						struct samsung_dsim, d24_work);
+
+	samsung_dsim_d24_dump(dsi, "1s");
+}
+
 static int samsung_dsim_init(struct samsung_dsim *dsi)
 {
 	const struct samsung_dsim_driver_data *driver_data = dsi->driver_data;
@@ -1919,6 +1959,8 @@ static int samsung_dsim_init(struct samsung_dsim *dsi)
 		samsung_dsim_set_display_mode(dsi);
 
 	dsi->state |= DSIM_STATE_INITIALIZED;
+	if (driver_data->fifoctrl_exynos7870)
+		dev_info(dsi->dev, "gtaxl-d24: init ran\n"); /* TEMP D24 */
 
 	return 0;
 }
@@ -1966,6 +2008,12 @@ static void samsung_dsim_atomic_enable(struct drm_bridge *bridge,
 	samsung_dsim_set_display_enable(dsi, true);
 
 	dsi->state |= DSIM_STATE_VIDOUT_AVAILABLE;
+
+	/* TEMP D24 */
+	if (dsi->driver_data->fifoctrl_exynos7870) {
+		samsung_dsim_d24_dump(dsi, "0s");
+		schedule_delayed_work(&dsi->d24_work, HZ);
+	}
 }
 
 static void samsung_dsim_atomic_disable(struct drm_bridge *bridge,
@@ -1976,6 +2024,8 @@ static void samsung_dsim_atomic_disable(struct drm_bridge *bridge,
 	if (!(dsi->state & DSIM_STATE_ENABLED))
 		return;
 
+	/* TEMP D24: must not read registers once the clocks go away */
+	cancel_delayed_work_sync(&dsi->d24_work);
 	samsung_dsim_set_display_enable(dsi, false);
 	dsi->state &= ~DSIM_STATE_VIDOUT_AVAILABLE;
 }
@@ -2445,6 +2495,7 @@ int samsung_dsim_probe(struct platform_device *pdev)
 
 	init_completion(&dsi->completed);
 	spin_lock_init(&dsi->transfer_lock);
+	INIT_DELAYED_WORK(&dsi->d24_work, samsung_dsim_d24_work); /* TEMP D24 */
 	INIT_LIST_HEAD(&dsi->transfer_list);
 
 	dsi->dsi_host.ops = &samsung_dsim_ops;

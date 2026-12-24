@@ -7,6 +7,7 @@
 #ifndef __SAMSUNG_DSIM__
 #define __SAMSUNG_DSIM__
 
+#include <linux/workqueue.h>
 #include <linux/gpio/consumer.h>
 #include <linux/regulator/consumer.h>
 
@@ -131,6 +132,7 @@ struct samsung_dsim {
 	bool phy_vreg;
 	/* DECON video is halted while the panel init burst runs (Exynos7870) */
 	bool decon_halted;
+	struct delayed_work d24_work;	/* TEMP D24 */
 	int state;
 	struct drm_property *brightness;
 	struct completion completed;
