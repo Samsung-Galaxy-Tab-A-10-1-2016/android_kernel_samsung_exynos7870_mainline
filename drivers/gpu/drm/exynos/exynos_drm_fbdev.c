@@ -211,7 +211,13 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	if (in_fence_fd >= 0) {
 		in_fence = sync_file_get_fence(in_fence_fd);
 		if (in_fence) {
-			dma_fence_wait(in_fence, false);
+			/* Frame-pacing barrier (previous frame's vsync fence echoed
+			 * in data.fence). Bound it so a stale fd cannot hang the
+			 * closed hwcomposer forever. */
+			if (!dma_fence_wait_timeout(in_fence, false,
+						    msecs_to_jiffies(1000)))
+				pr_warn_ratelimited("gtaxl: in_fence timeout (fd=%d)\n",
+						    in_fence_fd);
 			dma_fence_put(in_fence);
 		}
 	}
