@@ -297,6 +297,21 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 		exynos_fb_copy_convert(info->screen_buffer, map.vaddr, copy,
 				       rpos, gpos, bpos);
 	t2b = ktime_get_ns();
+	/* TEMP D22: raw composer format and source/dest pixel bytes */
+	{
+		static unsigned int d22_n;
+		const u8 *s = map.vaddr;
+		const u8 *d = info->screen_buffer;
+		size_t mid = ((size_t)(info->var.yres / 2) * info->var.xres +
+			      info->var.xres / 2) * 4;
+
+		if (!(d22_n++ % 64))
+			pr_info("gtaxl-d22: cfg44=%u w=%u h=%u src0=%02x%02x%02x%02x dst0=%02x%02x%02x%02x srcmid=%02x%02x%02x%02x dstmid=%02x%02x%02x%02x\n",
+				cfg[44], *(u32 *)&cfg[132], *(u32 *)&cfg[136],
+				s[0], s[1], s[2], s[3], d[0], d[1], d[2], d[3],
+				s[mid], s[mid + 1], s[mid + 2], s[mid + 3],
+				d[mid], d[mid + 1], d[mid + 2], d[mid + 3]);
+	}
 	/* Flush cached fbdev buffer so DECON scanout sees the new frame. */
 	if (fbdev_dma_dev && fbdev_dma_size)
 		dma_sync_single_for_device(fbdev_dma_dev, fbdev_dma_addr,
