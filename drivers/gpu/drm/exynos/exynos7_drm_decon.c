@@ -183,6 +183,7 @@ static u64 decon_fence_seq;
 struct dma_fence *exynos_decon_get_vsync_fence(void)
 {
 	struct decon_vsync_fence *f;
+	struct dma_fence *old;
 	unsigned long flags;
 
 	f = kzalloc(sizeof(*f), GFP_KERNEL);
@@ -192,8 +193,21 @@ struct dma_fence *exynos_decon_get_vsync_fence(void)
 	dma_fence_init(&f->base, &decon_vsync_fence_ops, &f->lock, 0,
 			++decon_fence_seq);
 	spin_lock_irqsave(&decon_fence_lock, flags);
+	old = decon_pending_fence;
 	decon_pending_fence = dma_fence_get(&f->base);
 	spin_unlock_irqrestore(&decon_fence_lock, flags);
+
+	/*
+	 * Only one fence can wait for the next vsync. Like the stock timeline,
+	 * a newer frame must complete the older one, never drop it: userspace
+	 * may still hold its fd.
+	 */
+	if (old) {
+		pr_info_ratelimited("gtaxl-fence: completing superseded vsync fence %llu\n",
+				    old->seqno);
+		dma_fence_signal(old);
+		dma_fence_put(old);
+	}
 	return &f->base;
 }
 EXPORT_SYMBOL(exynos_decon_get_vsync_fence);
