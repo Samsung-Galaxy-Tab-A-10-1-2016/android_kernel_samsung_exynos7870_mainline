@@ -185,10 +185,10 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	struct iosys_map map;
 	const char *exp_name; /* TEMP D20 */
 	size_t copy;
-	int fd, in_fence_fd, out_fd, ret = 0;
+	int fd, out_fd, ret = 0;
 	int acq_fd, acq_found = 0;
 	u64 acq_us = 0;
-	struct dma_fence *in_fence, *out_fence;
+	struct dma_fence *out_fence;
 	struct sync_file *sync_file;
 	int rpos, gpos, bpos;
 	u32 w, h, fmt;
@@ -206,20 +206,10 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 		return 0;
 
 	/* The closed hwcomposer's win_config layout differs from stock decon.h:
-	 * the live dmabuf fd is at byte 16 (fd12 is always 0). */
-	in_fence_fd = *(int *)&cfg[0];
-	if (in_fence_fd >= 0) {
-		in_fence = sync_file_get_fence(in_fence_fd);
-		if (in_fence) {
-			dma_fence_wait(in_fence, false);
-			dma_fence_put(in_fence);
-		}
-	}
-
-	/*
-	 * config[0].fence_fd (byte 28) is the producer's acquire fence: the GPU
-	 * may still be rendering the buffer until it signals. cfg[0] above is
-	 * data.fence, which stock decon only writes (the release fence).
+	 * the live dmabuf fd is at byte 16 (fd12 is always 0).
+	 * cfg[0] is data.fence (the kernel->userspace release fence), NOT an
+	 * acquire fence; waiting on it unbounded can hang hwcomposer forever.
+	 * config[0].fence_fd (byte 28) is the real producer acquire fence.
 	 */
 	acq_fd = *(int *)&cfg[28];
 	if (acq_fd >= 0) {
