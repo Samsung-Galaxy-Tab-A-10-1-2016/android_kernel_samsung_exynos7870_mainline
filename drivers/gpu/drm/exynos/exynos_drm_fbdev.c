@@ -18,6 +18,7 @@
 #include <linux/of.h>
 #include <linux/printk.h>
 #include <linux/scatterlist.h>
+#include <linux/slab.h>
 #include <linux/vmalloc.h>
 #include <linux/sync_file.h>
 
@@ -209,6 +210,206 @@ static void exynos_fb_d25_windows(const u8 *cfg)
 		}
 }
 
+/*
+ * struct decon_win_config as the composer passes it (stock decon.h): 176 bytes
+ * per window starting at byte 8. Window i is hardware window i, so a higher
+ * index is drawn on top. Index 7 is the partial-update slot, not a layer.
+ */
+#define EXYNOS_FB_WIN_SIZE	176
+#define EXYNOS_FB_NR_WIN	7
+#define EXYNOS_FB_WIN(cfg, i)	((cfg) + 8 + (i) * EXYNOS_FB_WIN_SIZE)
+#define EXYNOS_FB_WIN_BUFFER	2
+
+struct exynos_fb_layer {
+	struct dma_buf *buf;
+	struct iosys_map map;
+	u32 sx, sy, stride, dx, dy, w, h, blend;
+	u8 alpha;
+	bool linear;	/* read through the cacheable linear map */
+};
+
+static u32 exynos_fb_win_u32(const u8 *win, unsigned int off)
+{
+	return *(const u32 *)(win + off);
+}
+
+/* True if the gtaxl composer asked for any buffer window above window 0. */
+static bool exynos_fb_has_overlays(const u8 *cfg)
+{
+	unsigned int i;
+
+	if (!of_machine_is_compatible("samsung,gtaxllte") &&
+	    !of_machine_is_compatible("samsung,gtaxlwifi"))
+		return false;
+
+	for (i = 1; i < EXYNOS_FB_NR_WIN; i++)
+		if (exynos_fb_win_u32(EXYNOS_FB_WIN(cfg, i), 0) ==
+		    EXYNOS_FB_WIN_BUFFER)
+			return true;
+	return false;
+}
+
+/* Wait for one window's producer, map its buffer and check its rectangles. */
+static int exynos_fb_layer_get(struct fb_info *info, const u8 *win,
+			       unsigned int i, struct exynos_fb_layer *l)
+{
+	int fd = exynos_fb_win_u32(win, 8);
+	int fence_fd = exynos_fb_win_u32(win, 20);
+	int alpha = exynos_fb_win_u32(win, 24);
+	u32 dw = exynos_fb_win_u32(win, 152);
+	u32 dh = exynos_fb_win_u32(win, 156);
+	int ret;
+
+	/* window 0's fence (byte 28) is already waited on by the caller */
+	if (i && fence_fd >= 0) {
+		struct dma_fence *f = sync_file_get_fence(fence_fd);
+
+		if (f) {
+			if (!dma_fence_wait_timeout(f, false,
+						    msecs_to_jiffies(1000)))
+				pr_warn_ratelimited("gtaxl: win%u acquire fence timeout\n",
+						    i);
+			dma_fence_put(f);
+		}
+	}
+
+	l->blend = exynos_fb_win_u32(win, 28);
+	l->alpha = (alpha > 0 && alpha < 255) ? alpha : 255;
+	l->sx = exynos_fb_win_u32(win, 120);
+	l->sy = exynos_fb_win_u32(win, 124);
+	l->w = exynos_fb_win_u32(win, 128);
+	l->h = exynos_fb_win_u32(win, 132);
+	l->stride = exynos_fb_win_u32(win, 136);
+	l->dx = exynos_fb_win_u32(win, 144);
+	l->dy = exynos_fb_win_u32(win, 148);
+
+	/* No scaling; negative values wrap to huge ones and fail here. */
+	if (l->blend > 2 || !l->w || !l->h || l->w != dw || l->h != dh ||
+	    l->stride > 8192 || (u64)l->sx + l->w > l->stride ||
+	    l->sy > 8192 || l->h > 8192 ||
+	    (u64)l->dx + l->w > info->var.xres ||
+	    (u64)l->dy + l->h > info->var.yres) {
+		pr_warn_ratelimited("gtaxl: win%u unsupported: blend %u src %u,%u %ux%u/%u dst %u,%u %ux%u\n",
+				    i, l->blend, l->sx, l->sy, l->w, l->h,
+				    l->stride, l->dx, l->dy, dw, dh);
+		return -EINVAL;
+	}
+
+	l->buf = dma_buf_get(fd);
+	if (IS_ERR(l->buf))
+		return PTR_ERR(l->buf);
+
+	ret = -EINVAL;
+	if ((u64)(l->sy + l->h) * l->stride * 4 > l->buf->size)
+		goto err_put;
+
+	ret = dma_buf_vmap(l->buf, &l->map);
+	if (ret)
+		goto err_put;
+	ret = dma_buf_begin_cpu_access(l->buf, DMA_BIDIRECTIONAL);
+	if (ret)
+		goto err_vunmap;
+
+	l->linear = !strcmp(l->buf->exp_name, "system-uncached") &&
+		    is_vmalloc_addr(l->map.vaddr);
+	return 0;
+
+err_vunmap:
+	dma_buf_vunmap(l->buf, &l->map);
+err_put:
+	dma_buf_put(l->buf);
+	return ret;
+}
+
+static void exynos_fb_blend(void *dst, const void *src, size_t len,
+			    const struct exynos_fb_layer *l)
+{
+	size_t bulk = round_down(len, 64);
+	u8 ts[64] = {}, td[64] = {};
+
+	scoped_ksimd() {
+		exynos_fb_blend_neon(dst, src, bulk, l->alpha, l->blend);
+		if (len != bulk) {
+			memcpy(ts, src + bulk, len - bulk);
+			memcpy(td, dst + bulk, len - bulk);
+			exynos_fb_blend_neon(td, ts, 64, l->alpha, l->blend);
+			memcpy(dst + bulk, td, len - bulk);
+		}
+	}
+}
+
+static void exynos_fb_blend_row(u8 *dst, const struct exynos_fb_layer *l, u32 y)
+{
+	size_t off = ((size_t)(l->sy + y - l->dy) * l->stride + l->sx) * 4;
+	size_t left = (size_t)l->w * 4, n;
+
+	for (dst += (size_t)l->dx * 4; left; off += n, dst += n, left -= n) {
+		const void *src = l->map.vaddr + off;
+
+		n = left;
+#ifdef CONFIG_ARM64
+		/* see exynos_fb_copy_convert_cached() */
+		if (l->linear) {
+			n = min_t(size_t, left, PAGE_SIZE - offset_in_page(src));
+			src = page_address(vmalloc_to_page(src)) +
+			      offset_in_page(src);
+			dcache_clean_inval_poc((unsigned long)src,
+					       (unsigned long)src + n);
+		}
+#endif
+		exynos_fb_blend(dst, src, n, l);
+	}
+}
+
+/*
+ * Compose all buffer windows, bottom to top, one line at a time in a cached
+ * buffer, so the live scanout buffer only ever receives finished pixels.
+ */
+static noinline_for_stack int exynos_fb_compose(struct fb_info *info,
+					      const u8 *cfg)
+{
+	struct exynos_fb_layer layer[EXYNOS_FB_NR_WIN];
+	size_t row = (size_t)info->var.xres * 4;
+	unsigned int i, nr = 0;
+	u8 *line;
+	u32 y;
+
+	line = kmalloc(row, GFP_KERNEL);
+	if (!line)
+		return -ENOMEM;
+
+	for (i = 0; i < EXYNOS_FB_NR_WIN; i++) {
+		const u8 *win = EXYNOS_FB_WIN(cfg, i);
+
+		/* a window we cannot handle is left out, not fatal */
+		if (exynos_fb_win_u32(win, 0) == EXYNOS_FB_WIN_BUFFER &&
+		    !exynos_fb_layer_get(info, win, i, &layer[nr]))
+			nr++;
+	}
+
+	for (y = 0; nr && y < info->var.yres; y++) {
+		size_t dst = (size_t)y * info->fix.line_length;
+
+		if (dst + row > info->screen_size)
+			break;
+		memset(line, 0, row);
+		for (i = 0; i < nr; i++)
+			if (y >= layer[i].dy && y - layer[i].dy < layer[i].h)
+				exynos_fb_blend_row(line, &layer[i], y);
+		/* R,G,B,x composer order -> XRGB8888 scanout */
+		exynos_fb_copy_convert(info->screen_buffer + dst, line, row,
+				       0, 1, 2);
+	}
+
+	while (nr--) {
+		dma_buf_end_cpu_access(layer[nr].buf, DMA_BIDIRECTIONAL);
+		dma_buf_vunmap(layer[nr].buf, &layer[nr].map);
+		dma_buf_put(layer[nr].buf);
+	}
+	kfree(line);
+	return 0;
+}
+
 static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 {
 	struct dma_buf *dmabuf;
@@ -217,6 +418,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	size_t copy;
 	int fd, in_fence_fd, out_fd, ret = 0;
 	int acq_fd, acq_found = 0;
+	bool overlays;
 	u64 acq_us = 0;
 	struct dma_fence *in_fence, *out_fence;
 	struct sync_file *sync_file;
@@ -234,7 +436,8 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	exynos_fb_d25_windows(cfg); /* TEMP D25 */
 
 	/* config[0].state: 0=disabled 1=color 2=buffer 3=update */
-	if (cfg[8] != 2)
+	overlays = exynos_fb_has_overlays(cfg);
+	if (cfg[8] != 2 && !overlays)
 		return 0;
 
 	/* The closed hwcomposer's win_config layout differs from stock decon.h:
@@ -276,6 +479,25 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	}
 
 	t1 = ktime_get_ns();
+	if (overlays) {
+		t2 = t1;
+		t2a = t1;
+		ret = exynos_fb_compose(info, cfg);
+		if (ret)
+			return ret;
+		t2b = ktime_get_ns();
+		if (fbdev_dma_dev && fbdev_dma_size)
+			dma_sync_single_for_device(fbdev_dma_dev,
+						   fbdev_dma_addr,
+						   fbdev_dma_size,
+						   DMA_TO_DEVICE);
+		t2c = ktime_get_ns();
+		t3 = t2c;
+		t4 = t2c;
+		copy = info->screen_size;
+		exp_name = "compose"; /* TEMP D20 */
+		goto release_fence;
+	}
 	fd = *(int *)&cfg[16];
 	if (fd < 0)
 		return 0;
@@ -366,6 +588,7 @@ out_buf:
 	if (ret)
 		return ret;
 
+release_fence:
 	/* Stock decon_set_win_config() returns a display release fence in
 	 * win_data->fence; Samsung's closed hwcomposer waits on it before
 	 * submitting the next frame. Our blit is synchronous into the fbdev

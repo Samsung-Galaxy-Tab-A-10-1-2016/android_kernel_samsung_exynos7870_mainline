@@ -31,3 +31,65 @@ void exynos_fb_swap_rb_neon(void *dst, const void *src, size_t len)
 		vst1q_u8_x4(d + i, v);
 	}
 }
+
+/* round(x * y / 255) per byte */
+static inline uint8x16_t mul255(uint8x16_t x, uint8x16_t y)
+{
+	uint16x8_t l = vmull_u8(vget_low_u8(x), vget_low_u8(y));
+	uint16x8_t h = vmull_u8(vget_high_u8(x), vget_high_u8(y));
+
+	return vcombine_u8(vraddhn_u16(l, vrshrq_n_u16(l, 8)),
+			   vraddhn_u16(h, vrshrq_n_u16(h, 8)));
+}
+
+/*
+ * Blend a layer (R,G,B,A) over dst (R,G,B,x), 64 bytes per step; len must be
+ * a multiple of 64. blend is enum decon_blending: 0 none, 1 premultiplied,
+ * 2 coverage. plane_alpha is 1..255. Same caller rules as above.
+ */
+void exynos_fb_blend_neon(void *dst, const void *src, size_t len,
+			  u8 plane_alpha, unsigned int blend)
+{
+	const uint8x16_t pa = vdupq_n_u8(plane_alpha);
+	const uint8x16_t opaque = vdupq_n_u8(0xff);
+	const u8 *s = src;
+	u8 *d = dst;
+	size_t i;
+	int c;
+
+	for (i = 0; i < len; i += 64) {
+		uint8x16x4_t in = vld4q_u8(s + i);
+		uint8x16x4_t out;
+		uint8x16_t a = blend ? in.val[3] : opaque;
+		uint8x16_t inv;
+
+		if (blend == 2)
+			for (c = 0; c < 3; c++)
+				in.val[c] = mul255(in.val[c], a);
+		if (plane_alpha != 0xff) {
+			for (c = 0; c < 3; c++)
+				in.val[c] = mul255(in.val[c], pa);
+			a = mul255(a, pa);
+		}
+
+		/* fully transparent: nothing to do */
+		if (!vmaxvq_u8(vorrq_u8(vorrq_u8(in.val[0], in.val[1]),
+					vorrq_u8(in.val[2], a))))
+			continue;
+
+		/* fully opaque: no need to read what is underneath */
+		if (vminvq_u8(a) == 0xff) {
+			in.val[3] = opaque;
+			vst4q_u8(d + i, in);
+			continue;
+		}
+
+		out = vld4q_u8(d + i);
+		inv = vmvnq_u8(a);
+		for (c = 0; c < 3; c++)
+			out.val[c] = vqaddq_u8(in.val[c],
+					       mul255(out.val[c], inv));
+		out.val[3] = opaque;
+		vst4q_u8(d + i, out);
+	}
+}

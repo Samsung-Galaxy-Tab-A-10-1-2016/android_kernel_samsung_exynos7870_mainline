@@ -5,5 +5,7 @@
 #include <linux/types.h>
 
 void exynos_fb_swap_rb_neon(void *dst, const void *src, size_t len);
+void exynos_fb_blend_neon(void *dst, const void *src, size_t len,
+			  u8 plane_alpha, unsigned int blend);
 
 #endif
