@@ -143,6 +143,13 @@ struct samsung_dsim {
 	const struct samsung_dsim_driver_data *driver_data;
 	const struct samsung_dsim_plat_data *plat_data;
 
+	/* TEMP D28: last packet header written to DSIM_PKTHDR_REG */
+	u32 d28_last_hdr;
+	u16 d28_last_len;
+	u16 d28_last_flags;
+	u8 d28_last_op;
+	unsigned long d28_last_jiffies;
+
 	void *priv;
 };
 

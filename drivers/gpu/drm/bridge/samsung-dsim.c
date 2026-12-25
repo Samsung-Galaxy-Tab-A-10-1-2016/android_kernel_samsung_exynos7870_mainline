@@ -1475,6 +1475,14 @@ static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 				    samsung_dsim_read(dsi, DSIM_INTSRC_REG),
 				    samsung_dsim_read(dsi, DSIM_SWRST_REG),
 				    samsung_dsim_read(dsi, DSIM_MDRESOL_REG));
+		/* TEMP D28: identify the command that left PH FIFO non-empty */
+		dev_err_ratelimited(dsi->dev,
+				    "gtaxl-d28: last_hdr %08x dt %02x op %02x len %u flags %#x age_ms %u need_pl %d\n",
+				    dsi->d28_last_hdr, dsi->d28_last_hdr & 0x3f,
+				    dsi->d28_last_op, dsi->d28_last_len,
+				    dsi->d28_last_flags,
+				    jiffies_to_msecs(jiffies - dsi->d28_last_jiffies),
+				    need_pl);
 
 		/* Stock recovery: pulse INIT_SFR (FIFOCTRL bit 1) so one stuck
 		 * header does not block every following command. The stock driver
@@ -1555,6 +1563,11 @@ static void samsung_dsim_send_to_fifo(struct samsung_dsim *dsi,
 		dsi->state ^= DSIM_STATE_CMD_LPM;
 	}
 
+	dsi->d28_last_hdr = reg;
+	dsi->d28_last_len = pkt->payload_length;
+	dsi->d28_last_flags = xfer->flags;
+	dsi->d28_last_op = pkt->payload_length ? pkt->payload[0] : pkt->header[1];
+	dsi->d28_last_jiffies = jiffies;
 	samsung_dsim_write(dsi, DSIM_PKTHDR_REG, reg);
 
 	if (xfer->flags & MIPI_DSI_MSG_REQ_ACK)
