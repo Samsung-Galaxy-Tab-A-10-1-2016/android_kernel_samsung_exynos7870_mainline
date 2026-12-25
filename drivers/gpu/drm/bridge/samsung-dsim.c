@@ -1493,8 +1493,9 @@ static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 		 * block a short moment, and report success so the packet is written. */
 		fc = samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG);
 		samsung_dsim_write(dsi, DSIM_FIFOCTRL_REG, fc & ~BIT(1));
+		udelay(20);
 		samsung_dsim_write(dsi, DSIM_FIFOCTRL_REG, fc | BIT(1));
-		udelay(10);
+		udelay(20);
 		return 0;
 	}
 	return ret;
@@ -1678,7 +1679,8 @@ static void samsung_dsim_transfer_start(struct samsung_dsim *dsi)
 
 		samsung_dsim_send_to_fifo(dsi, xfer);
 
-		if (xfer->packet.payload_length || xfer->rx_len)
+		if (xfer->packet.payload_length || xfer->rx_len ||
+		    dsi->driver_data->fifoctrl_exynos7870)
 			return;
 
 		xfer->result = 0;
@@ -1825,7 +1827,9 @@ static irqreturn_t samsung_dsim_irq(int irq, void *dev_id)
 	}
 
 	if (!(status & (DSIM_INT_RX_DONE | DSIM_INT_SFR_FIFO_EMPTY |
-			DSIM_INT_PLL_STABLE)))
+			DSIM_INT_PLL_STABLE |
+			(dsi->driver_data->fifoctrl_exynos7870 ?
+			 DSIM_INT_SFR_HDR_FIFO_EMPTY : 0))))
 		return IRQ_HANDLED;
 
 	if (samsung_dsim_transfer_finish(dsi))
