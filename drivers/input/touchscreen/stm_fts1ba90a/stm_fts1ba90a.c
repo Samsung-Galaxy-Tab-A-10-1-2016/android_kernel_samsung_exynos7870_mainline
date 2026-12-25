@@ -84,17 +84,10 @@ static int fts1ba90a_write_cmd(struct i2c_client *client, u8 cmd)
  */
 static int fts1ba90a_system_reset(struct i2c_client *client)
 {
-	u8 rst[4] = { 0xB6, 0x00, 0x28, 0x80 };
-	u8 crc[4] = { 0xB6, 0x00, 0x1E, 0x20 };
+	u8 rst[4] = { 0xB6, 0x00, 0x23, 0x01 };
 	u8 reg = FTS_READ_ONE_EVENT;
 	u8 ev[8];
 	int i, ret;
-
-	/* stock fts_set_warmboot_crc_enable(), before every system reset */
-	ret = fts1ba90a_write_reg(client, crc, sizeof(crc));
-	if (ret)
-		return ret;
-	msleep(10);
 
 	ret = fts1ba90a_write_reg(client, rst, sizeof(rst));
 	if (ret)
@@ -142,12 +135,13 @@ static void fts1ba90a_read_release_info(struct i2c_client *client)
 }
 
 /*
- * stock fts_interrupt_set(INT_ENABLE): the controller's own interrupt output
- * has to be switched on after each system reset.
+ * stock fts7 fts_interrupt_set(INT_ENABLE) for STM_VER5 (project "gtaxl"):
+ * the controller's own interrupt output has to be switched on after each
+ * system reset.
  */
 static int fts1ba90a_interrupt_enable(struct i2c_client *client)
 {
-	u8 cmd[4] = { 0xB6, 0x00, 0x2C, 0x48 };
+	u8 cmd[4] = { 0xB6, 0x00, 0x1C, 0x41 };
 
 	return fts1ba90a_write_reg(client, cmd, sizeof(cmd));
 }
@@ -270,7 +264,7 @@ static int fts1ba90a_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct fts1ba90a_data *ts;
-	u8 id_cmd[3] = { 0xB6, 0x00, 0x04 };
+	u8 id_cmd[3] = { 0xB6, 0x00, 0x07 };
 	u8 id[8] = { 0 };
 	u8 reg;
 	u32 coords[2] = { 1200, 1920 };
@@ -321,7 +315,7 @@ static int fts1ba90a_probe(struct i2c_client *client)
 
 	fts1ba90a_read_release_info(client);
 
-	/* ROM fts_read_chip_id(): {0xB6, 0x00, 0x04}, 7 bytes, ID at [1..2]. */
+	/* stock fts7 fts_read_chip_id(), STM_VER5: 7 bytes, ID at [1..2]. */
 	ret = fts1ba90a_read_reg(client, id_cmd, sizeof(id_cmd), id, 7);
 	if (ret) {
 		dev_err(dev, "failed to read device ID: %d\n", ret);
@@ -330,7 +324,8 @@ static int fts1ba90a_probe(struct i2c_client *client)
 
 	dev_info(dev, "chip ID: %02x %02x %02x %02x %02x %02x\n",
 		 id[1], id[2], id[3], id[4], id[5], id[6]);
-	if (id[1] != FTS_ID0 || id[2] != FTS_ID1)
+	if (id[1] != FTS_ID0 ||
+	    (id[2] != FTS_ID1 && id[2] != FTS_ID1_REV2))
 		dev_warn(dev, "unexpected chip ID\n");
 
 	of_property_read_u32_array(dev->of_node, "stm,max_coords", coords, 2);

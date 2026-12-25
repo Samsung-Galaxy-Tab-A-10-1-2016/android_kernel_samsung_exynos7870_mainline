@@ -13,8 +13,10 @@
 
 #define FTS_TS_DRV_NAME				"fts_touch"
 
-#define FTS_ID0					0x36
-#define FTS_ID1					0x70
+/* FTS1A096 (stock STM_VER5) */
+#define FTS_ID0					0x39
+#define FTS_ID1					0x80
+#define FTS_ID1_REV2				0x6C
 
 #define FTS_FIFO_MAX				32
 #define FTS_EVENT_SIZE				8
