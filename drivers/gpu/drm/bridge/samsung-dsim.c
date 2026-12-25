@@ -1855,6 +1855,8 @@ static void samsung_dsim_decon_video(struct samsung_dsim *dsi, bool run)
 		writel(v & ~3U, d);
 		writel(readl(d + 0x710) | 1, d + 0x710);
 		msleep(40);
+		/* TEMP D26: bit 2 set = DECON still running */
+		pr_info("gtaxl-d26: halt vidcon0 %#x -> %#x\n", v, readl(d));
 	}
 	iounmap(d);
 	dsi->decon_halted = !run;

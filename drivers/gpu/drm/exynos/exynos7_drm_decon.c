@@ -10,6 +10,7 @@
 #include <linux/arm-smccc.h>
 #include <linux/clk.h>
 #include <linux/component.h>
+#include <linux/iopoll.h>
 #include <linux/kernel.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
@@ -949,6 +950,34 @@ static void decon_atomic_enable(struct exynos_drm_crtc *crtc)
 	decon_commit(ctx->crtc);
 }
 
+/*
+ * Exynos7870: stop the DECON the way the stock driver does (decon_reg_stop):
+ * per-frame off, wait for the end of the frame, then software reset. Without
+ * this it keeps streaming whenever it is not power cycled, e.g. when a system
+ * sleep is aborted, and the next panel init runs against a live DECON.
+ */
+static void decon_stop(struct decon_context *ctx)
+{
+	u32 val, before;
+	int off, rst;
+
+	before = readl(ctx->regs + VIDCON0);
+	writel(before & ~VIDCON0_ENVID_F, ctx->regs + VIDCON0);
+	val = readl(ctx->regs + DECON_UPDATE);
+	writel(val | DECON_UPDATE_STANDALONE_F, ctx->regs + DECON_UPDATE);
+	off = readl_poll_timeout(ctx->regs + VIDCON0, val,
+				 !(val & VIDCON0_DECON_STOP_STATUS),
+				 10, 50000);
+
+	writel(VIDCON0_SWRESET, ctx->regs + VIDCON0);
+	rst = readl_poll_timeout(ctx->regs + VIDCON0, val,
+				 !(val & VIDCON0_SWRESET), 10, 20000);
+
+	/* TEMP D26 */
+	dev_info(ctx->dev, "gtaxl-d26: stop vidcon0 %#x -> %#x off %d rst %d\n",
+		 before, val, off, rst);
+}
+
 static void decon_atomic_disable(struct exynos_drm_crtc *crtc)
 {
 	struct decon_context *ctx = crtc->ctx;
@@ -961,6 +990,9 @@ static void decon_atomic_disable(struct exynos_drm_crtc *crtc)
 	 */
 	for (i = 0; i < ctx->data->nr_windows; i++)
 		decon_disable_plane(crtc, &ctx->planes[i]);
+
+	if (ctx->data->has_content_firewall)
+		decon_stop(ctx);
 
 	pm_runtime_put_sync(ctx->dev);
 }
