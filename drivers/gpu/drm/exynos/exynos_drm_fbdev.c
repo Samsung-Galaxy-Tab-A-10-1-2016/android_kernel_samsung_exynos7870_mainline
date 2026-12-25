@@ -16,6 +16,7 @@
 #include <linux/file.h>
 #include <linux/mm.h>
 #include <linux/of.h>
+#include <linux/printk.h>
 #include <linux/scatterlist.h>
 #include <linux/vmalloc.h>
 #include <linux/sync_file.h>
@@ -179,6 +180,35 @@ static bool exynos_fb_copy_convert_cached(void *dst, struct dma_buf *dmabuf,
 #endif
 }
 
+/*
+ * TEMP D25: the ioctl carries 8 window configs of 176 bytes from offset 8 and
+ * only config[0] is used below. Report when the composer enables others.
+ */
+static void exynos_fb_d25_windows(const u8 *cfg)
+{
+	static unsigned int last_mask = ~0U, dumps;
+	unsigned int mask = 0, i;
+
+	for (i = 0; i < 8; i++)
+		if (*(const u32 *)&cfg[8 + i * 176])
+			mask |= BIT(i);
+
+	if (mask == last_mask)
+		return;
+	last_mask = mask;
+	pr_info_ratelimited("gtaxl-d25: window mask %#x\n", mask);
+
+	if (!(mask & ~BIT(0)) || dumps >= 6)
+		return;
+	dumps++;
+	for (i = 0; i < 8; i++)
+		if (mask & BIT(i)) {
+			pr_info("gtaxl-d25: config[%u]\n", i);
+			print_hex_dump(KERN_INFO, "gtaxl-d25: ", DUMP_PREFIX_OFFSET,
+				       16, 4, &cfg[8 + i * 176], 176, false);
+		}
+}
+
 static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 {
 	struct dma_buf *dmabuf;
@@ -200,6 +230,8 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 
 	if (copy_from_user(cfg, arg, sizeof(cfg)))
 		return -EFAULT;
+
+	exynos_fb_d25_windows(cfg); /* TEMP D25 */
 
 	/* config[0].state: 0=disabled 1=color 2=buffer 3=update */
 	if (cfg[8] != 2)
