@@ -51,12 +51,24 @@
 	};
 };
 
+&mbox_cp {
+	/* incoming calls and messages */
+	wakeup-source;
+	status = "okay";
+};
+
 &modem {
 	memory-region = <&modem_firmware>, <&modem_ipc>, <&modem_bootinfo>;
 	memory-region-names = "firmware", "ipc", "bootinfo";
 	firmware-name = "samsung/gtaxllte/modem.bin", "samsung/gtaxllte/modem-nv.bin";
-	samsung,board-revision = <5>;
-	status = "disabled";
+	samsung,board-revision = <6>;
+	/*
+	 * The DMC and internal bus devfreq devices are not enabled on this
+	 * board: with these phandles the modem driver would defer forever.
+	 */
+	/delete-property/ samsung,mif-devfreq;
+	/delete-property/ samsung,int-devfreq;
+	status = "okay";
 };
 
 &i2c3 {
