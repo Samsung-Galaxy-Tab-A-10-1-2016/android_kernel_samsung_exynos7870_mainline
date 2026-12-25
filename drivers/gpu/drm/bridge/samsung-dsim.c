@@ -1466,6 +1466,15 @@ static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 				    samsung_dsim_read(dsi, DSIM_LINK_STATUS_REG),
 				    samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG),
 				    samsung_dsim_read(dsi, DSIM_PLLCTRL_REG));
+		/* TEMP D27: compare with the healthy D24 dump */
+		dev_err_ratelimited(dsi->dev,
+				    "gtaxl-d27: clk %#x esc %#x cfg %#x intsrc %#x swrst %#x resol %#x\n",
+				    samsung_dsim_read(dsi, DSIM_CLKCTRL_REG),
+				    samsung_dsim_read(dsi, DSIM_ESCMODE_REG),
+				    samsung_dsim_read(dsi, DSIM_CONFIG_REG),
+				    samsung_dsim_read(dsi, DSIM_INTSRC_REG),
+				    samsung_dsim_read(dsi, DSIM_SWRST_REG),
+				    samsung_dsim_read(dsi, DSIM_MDRESOL_REG));
 
 		/* Stock recovery: pulse INIT_SFR (FIFOCTRL bit 1) so one stuck
 		 * header does not block every following command. The stock driver
@@ -2587,6 +2596,38 @@ void samsung_dsim_remove(struct platform_device *pdev)
 }
 EXPORT_SYMBOL_GPL(samsung_dsim_remove);
 
+/*
+ * Exynos7870: shut the link down like the stock driver (dsim_reg_stop) does
+ * before the PHY goes off: video standby off, HS clock request off, lanes off,
+ * clocks and PLL off, software reset. The block may keep its power across an
+ * off/on cycle, so nothing else clears this state on the way down.
+ * The clocks must still be running.
+ */
+static void samsung_dsim_7870_stop(struct samsung_dsim *dsi)
+{
+	const struct samsung_dsim_driver_data *driver_data = dsi->driver_data;
+	u32 reg;
+
+	samsung_dsim_disable_irq(dsi);
+	samsung_dsim_set_display_enable(dsi, false);
+
+	reg = samsung_dsim_read(dsi, DSIM_CLKCTRL_REG);
+	reg &= ~BIT(driver_data->tx_req_hsclk_bit);
+	samsung_dsim_write(dsi, DSIM_CLKCTRL_REG, reg);
+
+	reg = samsung_dsim_read(dsi, DSIM_CONFIG_REG);
+	reg &= ~(DSIM_LANE_EN_CLK | DSIM_LANE_EN(BIT(dsi->lanes) - 1));
+	samsung_dsim_write(dsi, DSIM_CONFIG_REG, reg);
+
+	samsung_dsim_disable_clock(dsi);
+
+	samsung_dsim_write(dsi, DSIM_SWRST_REG,
+			   driver_data->reg_values[RESET_TYPE]);
+	usleep_range(1000, 2000);
+	/* drop the reset-release event so it cannot complete the next reset */
+	samsung_dsim_write(dsi, DSIM_INTSRC_REG, ~0U);
+}
+
 static int samsung_dsim_suspend(struct device *dev)
 {
 	struct samsung_dsim *dsi = dev_get_drvdata(dev);
@@ -2605,9 +2646,12 @@ static int samsung_dsim_suspend(struct device *dev)
 	if (dsi->state & DSIM_STATE_INITIALIZED) {
 		dsi->state &= ~DSIM_STATE_INITIALIZED;
 
-		samsung_dsim_disable_clock(dsi);
-
-		samsung_dsim_disable_irq(dsi);
+		if (driver_data->fifoctrl_exynos7870) {
+			samsung_dsim_7870_stop(dsi);
+		} else {
+			samsung_dsim_disable_clock(dsi);
+			samsung_dsim_disable_irq(dsi);
+		}
 	}
 
 	/* DSIM_STATE_CMD_LPM is deliberately left alone here; samsung_dsim_init()
