@@ -6,9 +6,11 @@
  *
  */
 
+#include <linux/backlight.h>
 #include <linux/delay.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/of.h>
 
 #include <linux/gpio/consumer.h>
@@ -20,6 +22,33 @@
 #include <drm/drm_panel.h>
 
 #include <video/mipi_display.h>
+
+/* gtaxl (ROM 3.18 hx8279d_lcd_ctrl.c): backlight is driven by DCS commands to
+ * the panel DDI itself - page 4 (0xB0 0x04), register 0xB8 = brightness_table
+ * [ui_level]. FLED on SM5703 is the camera flash, not the LCD backlight.
+ */
+#define GTAXL_BL_UI_MAX		255
+#define GTAXL_BL_UI_DEFAULT	117
+#define GTAXL_BL_DDI_PAGE4	{ 0xB0, 0x04 }
+
+static const u8 gtaxl_brightness_table[GTAXL_BL_UI_MAX + 1] = {
+	  0,   1,   1,   2,   3,   3,   4,   5,   6,   7,   7,   8,   9,  10,  10,  11,
+	 12,  13,  14,  14,  15,  16,  17,  17,  18,  19,  20,  21,  21,  22,  23,  24,
+	 24,  25,  26,  27,  28,  28,  29,  30,  31,  31,  32,  33,  34,  35,  35,  36,
+	 37,  38,  39,  39,  40,  41,  42,  42,  43,  44,  45,  46,  46,  47,  48,  49,
+	 49,  50,  51,  52,  53,  53,  54,  55,  56,  56,  57,  58,  59,  60,  60,  61,
+	 62,  63,  63,  64,  65,  66,  67,  67,  68,  69,  70,  71,  71,  72,  73,  74,
+	 74,  75,  76,  77,  78,  78,  79,  80,  81,  81,  82,  83,  84,  85,  85,  86,
+	 87,  88,  88,  89,  90,  91,  92,  92,  93,  94,  95,  95,  96,  97,  98,  99,
+	 99, 100, 101, 102, 103, 103, 104, 105, 106, 106, 107, 108, 109, 110, 110, 111,
+	112, 113, 113, 114, 115, 116, 117, 117, 118, 119, 120, 120, 121, 122, 123, 124,
+	124, 125, 126, 127, 127, 128, 129, 130, 131, 131, 132, 133, 134, 135, 135, 136,
+	137, 138, 138, 139, 140, 141, 142, 142, 143, 144, 145, 145, 146, 147, 148, 149,
+	149, 150, 151, 152, 152, 153, 154, 155, 156, 156, 157, 158, 159, 159, 160, 161,
+	162, 163, 163, 164, 165, 166, 167, 167, 168, 169, 170, 170, 171, 172, 173, 174,
+	174, 175, 176, 177, 177, 178, 179, 180, 181, 181, 182, 183, 184, 184, 185, 186,
+	187, 188, 188, 189, 190, 191, 191, 192, 193, 194, 195, 195, 196, 197, 198, 199,
+};
 
 struct panel_cmd {
 	char cmd;
@@ -50,6 +79,9 @@ struct panel_info {
 	struct gpio_desc *reset_gpio;	/* optional: gtaxl wires RESET separately */
 	struct regulator *vdd;		/* optional: gtaxl LCD_1P8 */
 	bool init_in_prepare;		/* gtaxl: DSI host first, init before video */
+	struct mutex bl_lock;		/* guards DCS page+value sequence */
+	bool bl_on;			/* panel enabled, DCS may be sent */
+	struct backlight_device *bd;
 };
 
 static inline struct panel_info *to_panel_info(struct drm_panel *panel)
@@ -83,10 +115,55 @@ static int send_mipi_cmds(struct drm_panel *panel, const struct panel_cmd *cmds)
 	return 0;
 }
 
+static int gtaxl_panel_set_brightness(struct panel_info *pinfo, int level)
+{
+	u8 page4[2] = GTAXL_BL_DDI_PAGE4;
+	u8 bl[2] = { 0xB8, 0x00 };
+	int err;
+
+	mutex_lock(&pinfo->bl_lock);
+	if (!pinfo->bl_on) {
+		mutex_unlock(&pinfo->bl_lock);
+		return 0;
+	}
+	level = clamp(level, 0, GTAXL_BL_UI_MAX);
+	bl[1] = gtaxl_brightness_table[level];
+
+	err = mipi_dsi_dcs_write_buffer(pinfo->link, page4, sizeof(page4));
+	if (err >= 0)
+		err = mipi_dsi_dcs_write_buffer(pinfo->link, bl, sizeof(bl));
+	mutex_unlock(&pinfo->bl_lock);
+
+	return err < 0 ? err : 0;
+}
+
+static int gtaxl_bl_update_status(struct backlight_device *bd)
+{
+	struct panel_info *pinfo = bl_get_data(bd);
+
+	return gtaxl_panel_set_brightness(pinfo, backlight_get_brightness(bd));
+}
+
+static int gtaxl_bl_get_brightness(struct backlight_device *bd)
+{
+	return backlight_get_brightness(bd);
+}
+
+static const struct backlight_ops gtaxl_bl_ops = {
+	.update_status = gtaxl_bl_update_status,
+	.get_brightness = gtaxl_bl_get_brightness,
+};
+
 static int boe_panel_disable(struct drm_panel *panel)
 {
 	struct panel_info *pinfo = to_panel_info(panel);
 	int err;
+
+	if (pinfo->bd) {
+		mutex_lock(&pinfo->bl_lock);
+		pinfo->bl_on = false;
+		mutex_unlock(&pinfo->bl_lock);
+	}
 
 	err = mipi_dsi_dcs_set_display_off(pinfo->link);
 	if (err < 0) {
@@ -240,6 +317,13 @@ static int boe_panel_enable(struct drm_panel *panel)
 
 	/* T7: 20ms - 21ms */
 	usleep_range(20000, 21000);
+
+	if (pinfo->bd) {
+		mutex_lock(&pinfo->bl_lock);
+		pinfo->bl_on = true;
+		mutex_unlock(&pinfo->bl_lock);
+		backlight_update_status(pinfo->bd);
+	}
 
 	return 0;
 }
@@ -924,9 +1008,21 @@ static int panel_add(struct panel_info *pinfo)
 						 "failed to get enable gpio\n");
 	}
 
-	ret = drm_panel_of_backlight(&pinfo->base);
-	if (ret)
-		return ret;
+	mutex_init(&pinfo->bl_lock);
+	if (of_machine_is_compatible("samsung,gtaxllte") ||
+	    of_machine_is_compatible("samsung,gtaxlwifi")) {
+		pinfo->bd = devm_backlight_device_register(dev, "panel", dev,
+						pinfo, &gtaxl_bl_ops, NULL);
+		if (IS_ERR(pinfo->bd))
+			return dev_err_probe(dev, PTR_ERR(pinfo->bd),
+					     "failed to register DCS backlight\n");
+		pinfo->bd->props.max_brightness = GTAXL_BL_UI_MAX;
+		pinfo->bd->props.brightness = GTAXL_BL_UI_DEFAULT;
+	} else {
+		ret = drm_panel_of_backlight(&pinfo->base);
+		if (ret)
+			return ret;
+	}
 
 	if (pinfo->reset_gpio) {
 		pinfo->init_in_prepare = true;
