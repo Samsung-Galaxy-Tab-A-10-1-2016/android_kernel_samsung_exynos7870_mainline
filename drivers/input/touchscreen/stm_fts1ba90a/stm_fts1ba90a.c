@@ -85,9 +85,16 @@ static int fts1ba90a_write_cmd(struct i2c_client *client, u8 cmd)
 static int fts1ba90a_system_reset(struct i2c_client *client)
 {
 	u8 rst[4] = { 0xB6, 0x00, 0x28, 0x80 };
+	u8 crc[4] = { 0xB6, 0x00, 0x1E, 0x20 };
 	u8 reg = FTS_READ_ONE_EVENT;
 	u8 ev[8];
 	int i, ret;
+
+	/* stock fts_set_warmboot_crc_enable(), before every system reset */
+	ret = fts1ba90a_write_reg(client, crc, sizeof(crc));
+	if (ret)
+		return ret;
+	msleep(10);
 
 	ret = fts1ba90a_write_reg(client, rst, sizeof(rst));
 	if (ret)
@@ -108,6 +115,41 @@ static int fts1ba90a_system_reset(struct i2c_client *client)
 	}
 
 	return -ETIMEDOUT;
+}
+
+/* stock fts_get_version_info(): runs between the reset and the ID read */
+static void fts1ba90a_read_release_info(struct i2c_client *client)
+{
+	u8 reg = FTS_READ_ONE_EVENT;
+	u8 ev[8];
+	int i;
+
+	if (fts1ba90a_write_cmd(client, FTS_CMD_RELEASE_INFO))
+		return;
+
+	for (i = 0; i < 20; i++) {
+		if (fts1ba90a_read_reg(client, &reg, 1, ev, sizeof(ev)))
+			return;
+		if (ev[0] == FTS_EVENTID_INTERNAL_RELEASE_INFO ||
+		    ev[0] == FTS_EVENTID_EXTERNAL_RELEASE_INFO)
+			dev_info(&client->dev, "release info %8ph\n", ev);
+		if (ev[0] == FTS_EVENTID_EXTERNAL_RELEASE_INFO)
+			return;
+		msleep(10);
+	}
+
+	dev_warn(&client->dev, "no release info event\n");
+}
+
+/*
+ * stock fts_interrupt_set(INT_ENABLE): the controller's own interrupt output
+ * has to be switched on after each system reset.
+ */
+static int fts1ba90a_interrupt_enable(struct i2c_client *client)
+{
+	u8 cmd[4] = { 0xB6, 0x00, 0x2C, 0x48 };
+
+	return fts1ba90a_write_reg(client, cmd, sizeof(cmd));
 }
 
 static int fts1ba90a_power_ctrl(struct fts1ba90a_data *ts, bool on)
@@ -230,6 +272,7 @@ static int fts1ba90a_probe(struct i2c_client *client)
 	struct fts1ba90a_data *ts;
 	u8 id_cmd[3] = { 0xB6, 0x00, 0x04 };
 	u8 id[8] = { 0 };
+	u8 reg;
 	u32 coords[2] = { 1200, 1920 };
 	int ret, i;
 
@@ -275,6 +318,8 @@ static int fts1ba90a_probe(struct i2c_client *client)
 		if (ret)
 			return ret;
 	}
+
+	fts1ba90a_read_release_info(client);
 
 	/* ROM fts_read_chip_id(): {0xB6, 0x00, 0x04}, 7 bytes, ID at [1..2]. */
 	ret = fts1ba90a_read_reg(client, id_cmd, sizeof(id_cmd), id, 7);
@@ -337,6 +382,14 @@ static int fts1ba90a_probe(struct i2c_client *client)
 		goto err_power;
 	}
 
+	ret = fts1ba90a_interrupt_enable(client);
+	if (ret)
+		goto err_power;
+
+	reg = FTS_READ_STATUS;
+	if (!fts1ba90a_read_reg(client, &reg, 1, id, 4))
+		dev_info(dev, "read status: %4ph\n", id);
+
 	return 0;
 
 err_power:
@@ -388,6 +441,8 @@ static int fts1ba90a_resume(struct device *dev)
 		if (!ret)
 			ret = fts1ba90a_write_cmd(ts->client,
 						  FTS_CMD_FORCE_CALIBRATION);
+		if (!ret)
+			ret = fts1ba90a_interrupt_enable(ts->client);
 	}
 	ts->suspended = false;
 	enable_irq(ts->client->irq);
