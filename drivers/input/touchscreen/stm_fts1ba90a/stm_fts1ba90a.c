@@ -32,6 +32,7 @@ struct fts1ba90a_data {
 	u16 max_x;
 	u16 max_y;
 	bool suspended;
+	u8 keys;
 };
 
 static int fts1ba90a_write_reg(struct i2c_client *client, u8 *reg, int len)
@@ -177,6 +178,19 @@ static int fts1ba90a_power_ctrl(struct fts1ba90a_data *ts, bool on)
 	return 0;
 }
 
+static void fts1ba90a_report_keys(struct fts1ba90a_data *ts, u8 keys)
+{
+	u8 changed = keys ^ ts->keys;
+
+	if (changed & FTS_TOUCH_KEY_BACK)
+		input_report_key(ts->input, KEY_BACK,
+				 !!(keys & FTS_TOUCH_KEY_BACK));
+	if (changed & FTS_TOUCH_KEY_RECENT)
+		input_report_key(ts->input, FTS_KEYCODE_RECENT,
+				 !!(keys & FTS_TOUCH_KEY_RECENT));
+	ts->keys = keys;
+}
+
 static void fts1ba90a_release_all_fingers(struct fts1ba90a_data *ts)
 {
 	int i;
@@ -186,15 +200,19 @@ static void fts1ba90a_release_all_fingers(struct fts1ba90a_data *ts)
 		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
 	}
 	input_mt_sync_frame(ts->input);
+	fts1ba90a_report_keys(ts, 0);
 	input_sync(ts->input);
 }
 
 static irqreturn_t fts1ba90a_irq_thread(int irq, void *dev_id)
 {
 	struct fts1ba90a_data *ts = dev_id;
+	/* stock fts7 fts_interrupt_handler(), STM_VER5 */
+	u8 count_cmd[3] = { 0xB6, 0x00, 0x45 };
 	u8 reg = FTS_READ_ALL_EVENT;
 	u8 data[FTS_FIFO_MAX * FTS_EVENT_SIZE];
-	int i, ret;
+	u8 val[2] = { 0 };
+	int i, ret, count = 0;
 
 	mutex_lock(&ts->lock);
 	if (ts->suspended) {
@@ -202,7 +220,14 @@ static irqreturn_t fts1ba90a_irq_thread(int irq, void *dev_id)
 		return IRQ_HANDLED;
 	}
 
-	ret = fts1ba90a_read_reg(ts->client, &reg, 1, data, sizeof(data));
+	ret = fts1ba90a_read_reg(ts->client, count_cmd, sizeof(count_cmd),
+				 val, sizeof(val));
+	if (!ret) {
+		count = min((val[0] | (val[1] << 8)) >> 10, FTS_FIFO_MAX);
+		if (count)
+			ret = fts1ba90a_read_reg(ts->client, &reg, 1, data,
+						 count * FTS_EVENT_SIZE);
+	}
 	if (ret) {
 		dev_err_ratelimited(&ts->client->dev,
 				    "failed to read events: %d\n", ret);
@@ -210,13 +235,23 @@ static irqreturn_t fts1ba90a_irq_thread(int irq, void *dev_id)
 		return IRQ_HANDLED;
 	}
 
-	for (i = 0; i < FTS_FIFO_MAX; i++) {
+	if (!count) {
+		mutex_unlock(&ts->lock);
+		return IRQ_HANDLED;
+	}
+
+	for (i = 0; i < count; i++) {
 		u8 *ev = &data[i * FTS_EVENT_SIZE];
 		u8 event_id = ev[0] & 0x0F;
 		u8 tid = (ev[0] >> 4) & 0x0F;
 
-		if (event_id == FTS_EVENTID_NO_EVENT)
-			break;
+		if (ev[0] == FTS_EVENTID_NO_EVENT)
+			continue;
+
+		if (ev[0] == FTS_EVENTID_MSKEY) {
+			fts1ba90a_report_keys(ts, ev[2]);
+			continue;
+		}
 
 		if (ev[0] == FTS_EVENTID_ERROR) {
 			dev_warn(&ts->client->dev, "error event %8ph\n", ev);
@@ -347,9 +382,11 @@ static int fts1ba90a_probe(struct i2c_client *client)
 	input_set_abs_params(ts->input, ABS_MT_TOUCH_MAJOR, 0, 255, 0, 0);
 	input_set_abs_params(ts->input, ABS_MT_TOUCH_MINOR, 0, 255, 0, 0);
 	touchscreen_parse_properties(ts->input, true, &ts->prop);
+	input_set_capability(ts->input, EV_KEY, KEY_BACK);
+	input_set_capability(ts->input, EV_KEY, FTS_KEYCODE_RECENT);
 
 	ret = input_mt_init_slots(ts->input, FTS_MAX_FINGERS,
-				  INPUT_MT_DIRECT | INPUT_MT_DROP_UNUSED);
+				  INPUT_MT_DIRECT);
 	if (ret)
 		goto err_power;
 
@@ -362,6 +399,9 @@ static int fts1ba90a_probe(struct i2c_client *client)
 		goto err_power;
 	msleep(10);
 	ret = fts1ba90a_write_cmd(client, FTS_CMD_SENSE_ON);
+	if (ret)
+		goto err_power;
+	ret = fts1ba90a_write_cmd(client, FTS_CMD_KEY_SENSE_ON);
 	if (ret)
 		goto err_power;
 	ret = fts1ba90a_write_cmd(client, FTS_CMD_FORCE_CALIBRATION);
@@ -433,6 +473,9 @@ static int fts1ba90a_resume(struct device *dev)
 		msleep(10);
 		if (!ret)
 			ret = fts1ba90a_write_cmd(ts->client, FTS_CMD_SENSE_ON);
+		if (!ret)
+			ret = fts1ba90a_write_cmd(ts->client,
+						  FTS_CMD_KEY_SENSE_ON);
 		if (!ret)
 			ret = fts1ba90a_write_cmd(ts->client,
 						  FTS_CMD_FORCE_CALIBRATION);
