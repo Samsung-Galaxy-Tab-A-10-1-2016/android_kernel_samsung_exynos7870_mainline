@@ -84,7 +84,7 @@ static int fts1ba90a_write_cmd(struct i2c_client *client, u8 cmd)
  */
 static int fts1ba90a_system_reset(struct i2c_client *client)
 {
-	u8 rst[6] = { 0xFA, 0x20, 0x00, 0x00, 0x24, 0x81 };
+	u8 rst[4] = { 0xB6, 0x00, 0x28, 0x80 };
 	u8 reg = FTS_READ_ONE_EVENT;
 	u8 ev[8];
 	int i, ret;
@@ -96,12 +96,14 @@ static int fts1ba90a_system_reset(struct i2c_client *client)
 
 	for (i = 0; i < 50; i++) {
 		ret = fts1ba90a_read_reg(client, &reg, 1, ev, sizeof(ev));
-		/* eid=1 status event, stype=2 information, id 0 = ready */
 		if (i < 3 || i == 49)
 			dev_info(&client->dev, "ready poll %d: ret %d ev %8ph\n",
 				 i, ret, ev);
-		if (!ret && ((ev[0] >> 2) & 0xf) == 2 && ev[1] == 0x00)
+		if (!ret && ev[0] == FTS_EVENTID_CONTROLLER_READY)
 			return 0;
+		if (!ret && ev[0] == FTS_EVENTID_ERROR &&
+		    ev[1] == FTS_EVENTID_ERROR_FLASH_CORRUPTION)
+			return -EIO;
 		msleep(20);
 	}
 
@@ -174,56 +176,43 @@ static irqreturn_t fts1ba90a_irq_thread(int irq, void *dev_id)
 
 	for (i = 0; i < FTS_FIFO_MAX; i++) {
 		u8 *ev = &data[i * FTS_EVENT_SIZE];
-		u8 event_id;
+		u8 event_id = ev[0] & 0x0F;
+		u8 tid = (ev[0] >> 4) & 0x0F;
 
-		if (ev[0] == 0x00 && ev[1] == 0x00)
+		if (event_id == FTS_EVENTID_NO_EVENT)
 			break;
 
-		/* 0xF3 is an error report; its low two bits decode as 3,
-		 * so it must be handled before the event-id dispatch.
-		 */
-		if (ev[0] == FTS_EVENT_ERROR_REPORT) {
+		if (ev[0] == FTS_EVENTID_ERROR) {
 			dev_warn(&ts->client->dev, "error event %8ph\n", ev);
 			continue;
 		}
 
-		event_id = ev[0] & 0x03;
-
-		if (event_id == FTS_COORDINATE_EVENT) {
-			struct fts_event_coordinate *coord =
-				(struct fts_event_coordinate *)ev;
-			u8 tid = coord->tid;
-			u16 x = (coord->x_11_4 << 4) | coord->x_3_0;
-			u16 y = (coord->y_11_4 << 4) | coord->y_3_0;
+		if (event_id == FTS_EVENTID_ENTER_POINTER ||
+		    event_id == FTS_EVENTID_MOTION_POINTER) {
+			u16 x = ev[1] + ((ev[2] & 0x0f) << 8);
+			u16 y = ((ev[2] & 0xf0) >> 4) + (ev[3] << 4);
+			u8 bw = ev[4];
+			u8 bh = ev[5];
 
 			if (tid >= FTS_MAX_FINGERS)
 				continue;
 
 			input_mt_slot(ts->input, tid);
-
-			switch (coord->tchsta) {
-			case FTS_COORDINATE_ACTION_PRESS:
-			case FTS_COORDINATE_ACTION_MOVE:
-				input_mt_report_slot_state(ts->input,
-							   MT_TOOL_FINGER, true);
-				touchscreen_report_pos(ts->input, &ts->prop, x, y,
-						       true);
-				input_report_abs(ts->input, ABS_MT_TOUCH_MAJOR,
-						 coord->major);
-				input_report_abs(ts->input, ABS_MT_TOUCH_MINOR,
-						 coord->minor);
-				break;
-			case FTS_COORDINATE_ACTION_RELEASE:
-				input_mt_report_slot_state(ts->input,
-							   MT_TOOL_FINGER, false);
-				break;
-			default:
-				break;
-			}
-
-			if (coord->left_event == 0)
-				break;
-		} else if (event_id == FTS_STATUS_EVENT) {
+			input_mt_report_slot_state(ts->input,
+						   MT_TOOL_FINGER, true);
+			touchscreen_report_pos(ts->input, &ts->prop, x, y,
+					       true);
+			input_report_abs(ts->input, ABS_MT_TOUCH_MAJOR,
+					 max(bw, bh));
+			input_report_abs(ts->input, ABS_MT_TOUCH_MINOR,
+					 min(bw, bh));
+		} else if (event_id == FTS_EVENTID_LEAVE_POINTER) {
+			if (tid >= FTS_MAX_FINGERS)
+				continue;
+			input_mt_slot(ts->input, tid);
+			input_mt_report_slot_state(ts->input,
+						   MT_TOOL_FINGER, false);
+		} else {
 			dev_dbg(&ts->client->dev, "status event %8ph\n", ev);
 		}
 	}
@@ -239,7 +228,7 @@ static int fts1ba90a_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct fts1ba90a_data *ts;
-	u8 cmd = FTS_READ_DEVICE_ID;
+	u8 id_cmd[3] = { 0xB6, 0x00, 0x04 };
 	u8 id[8] = { 0 };
 	u32 coords[2] = { 1200, 1920 };
 	int ret, i;
@@ -287,16 +276,16 @@ static int fts1ba90a_probe(struct i2c_client *client)
 			return ret;
 	}
 
-	/* ID bytes are at offsets 2 and 3 of the 5 byte answer (stock). */
-	ret = fts1ba90a_read_reg(client, &cmd, 1, id, 5);
+	/* ROM fts_read_chip_id(): {0xB6, 0x00, 0x04}, 7 bytes, ID at [1..2]. */
+	ret = fts1ba90a_read_reg(client, id_cmd, sizeof(id_cmd), id, 7);
 	if (ret) {
 		dev_err(dev, "failed to read device ID: %d\n", ret);
 		goto err_power;
 	}
 
-	dev_info(dev, "chip ID: %02x %02x %02x %02x %02x\n",
-		 id[0], id[1], id[2], id[3], id[4]);
-	if (id[2] != FTS_ID0 || id[3] != FTS_ID1)
+	dev_info(dev, "chip ID: %02x %02x %02x %02x %02x %02x\n",
+		 id[1], id[2], id[3], id[4], id[5], id[6]);
+	if (id[1] != FTS_ID0 || id[2] != FTS_ID1)
 		dev_warn(dev, "unexpected chip ID\n");
 
 	of_property_read_u32_array(dev->of_node, "stm,max_coords", coords, 2);
@@ -331,7 +320,11 @@ static int fts1ba90a_probe(struct i2c_client *client)
 	ret = fts1ba90a_write_cmd(client, FTS_CMD_CLEAR_ALL_EVENT);
 	if (ret)
 		goto err_power;
+	msleep(10);
 	ret = fts1ba90a_write_cmd(client, FTS_CMD_SENSE_ON);
+	if (ret)
+		goto err_power;
+	ret = fts1ba90a_write_cmd(client, FTS_CMD_FORCE_CALIBRATION);
 	if (ret)
 		goto err_power;
 
@@ -389,8 +382,12 @@ static int fts1ba90a_resume(struct device *dev)
 	if (!ret) {
 		fts1ba90a_system_reset(ts->client);
 		ret = fts1ba90a_write_cmd(ts->client, FTS_CMD_CLEAR_ALL_EVENT);
+		msleep(10);
 		if (!ret)
 			ret = fts1ba90a_write_cmd(ts->client, FTS_CMD_SENSE_ON);
+		if (!ret)
+			ret = fts1ba90a_write_cmd(ts->client,
+						  FTS_CMD_FORCE_CALIBRATION);
 	}
 	ts->suspended = false;
 	enable_irq(ts->client->irq);

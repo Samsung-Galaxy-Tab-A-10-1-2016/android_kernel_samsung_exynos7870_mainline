@@ -400,6 +400,7 @@
 		pinctrl-0 = <&touch_irq>;
 		pinctrl-names = "default";
 
+		stm,num_lines = <49 29>;
 		stm,max_coords = <1199 1919>;
 		stm,project_name = "gtaxl", "T580";
 		stm,num_touchkey = <2>;
