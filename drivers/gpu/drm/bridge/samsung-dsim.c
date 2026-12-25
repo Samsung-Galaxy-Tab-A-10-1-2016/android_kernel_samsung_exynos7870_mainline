@@ -1476,49 +1476,20 @@ static int samsung_dsim_7870_wait_fifo(struct samsung_dsim *dsi, bool need_pl)
 				    samsung_dsim_read(dsi, DSIM_SWRST_REG),
 				    samsung_dsim_read(dsi, DSIM_MDRESOL_REG));
 
-		/* Stock recovery (dsim_drv.c dsim_write_data): pulse INIT_SFR
-		 * (FIFOCTRL bit 1), then re-check the hardware FIFOs. Proceed only
-		 * if they actually drained; otherwise abort this transfer instead
-		 * of stacking another packet header on top of a stuck one. */
+		/* Stock recovery: pulse INIT_SFR (FIFOCTRL bit 1) so one stuck
+		 * header does not block every following command. The stock driver
+		 * (dsim_drv.c dsim_wait_for_cmd_fifo_empty) does the same and then
+		 * PROCEEDS with the transfer. Returning an error here would make
+		 * send_to_fifo() bail out before writing the packet header, leaving
+		 * the transfer stuck until its timeout. Pulse INIT_SFR, give the
+		 * block a short moment, and report success so the packet is written. */
 		fc = samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG);
 		samsung_dsim_write(dsi, DSIM_FIFOCTRL_REG, fc & ~BIT(1));
 		samsung_dsim_write(dsi, DSIM_FIFOCTRL_REG, fc | BIT(1));
 		udelay(10);
-		fc = samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG);
-		if ((fc & DSIM7870_PH_EMPTY) &&
-		    !(need_pl && (fc & DSIM7870_PL_FULL)))
-			return 0;
-		return -ETIMEDOUT;
+		return 0;
 	}
 	return ret;
-}
-
-/* ROM dsim_write_data() waits for SFR_PL_FIFO_EMPTY and SFR_PH_FIFO_EMPTY
- * after writing DSIM_PKTHDR. Mainline completes a DCS transfer on PL empty
- * alone, so the caller may queue the next command while the header is still
- * pending. Poll FIFOCTRL (bit 10) after the header write without touching
- * INTSRC, so the PL-empty IRQ that completes this transfer is preserved. */
-static int samsung_dsim_7870_wait_hdr_fifo(struct samsung_dsim *dsi)
-{
-	u32 reg, fc;
-	int ret;
-
-	ret = read_poll_timeout(samsung_dsim_read, reg,
-				(reg & DSIM7870_PH_EMPTY),
-				5, 100 * USEC_PER_MSEC, false, dsi,
-				DSIM_FIFOCTRL_REG);
-	if (ret) {
-		fc = samsung_dsim_read(dsi, DSIM_FIFOCTRL_REG);
-		dev_err_ratelimited(dsi->dev,
-				    "gtaxl-d27: hdr drain timeout (FIFOCTRL %08x LINK %08x DPHY %08x)\n",
-				    fc,
-				    samsung_dsim_read(dsi, DSIM_LINK_STATUS_REG),
-				    samsung_dsim_read(dsi, DSIM_DPHY_STATUS_REG));
-		samsung_dsim_write(dsi, DSIM_FIFOCTRL_REG, fc & ~BIT(1));
-		samsung_dsim_write(dsi, DSIM_FIFOCTRL_REG, fc | BIT(1));
-		return -ETIMEDOUT;
-	}
-	return 0;
 }
 
 static void samsung_dsim_send_to_fifo(struct samsung_dsim *dsi,
@@ -1585,9 +1556,6 @@ static void samsung_dsim_send_to_fifo(struct samsung_dsim *dsi,
 	}
 
 	samsung_dsim_write(dsi, DSIM_PKTHDR_REG, reg);
-
-	if (driver_data->fifoctrl_exynos7870)
-		samsung_dsim_7870_wait_hdr_fifo(dsi);
 
 	if (xfer->flags & MIPI_DSI_MSG_REQ_ACK)
 		samsung_dsim_force_bta(dsi);
