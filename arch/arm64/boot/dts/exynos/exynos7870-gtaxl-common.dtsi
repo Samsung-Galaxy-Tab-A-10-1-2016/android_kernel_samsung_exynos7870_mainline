@@ -235,6 +235,13 @@
 		enable-active-high;
 		startup-delay-us = <5000>;
 	};
+
+	/* stock fimc_is vender values: 24 = S5K4H5YC, 206 = SR259 */
+	camera-sensor-id {
+		compatible = "samsung,gtaxl-camera-sensor-id";
+		samsung,rear-sensor-id = <24>;
+		samsung,front-sensor-id = <206>;
+	};
 };
 
 /* G3D power island (PMU 0x10484000, same as stock pd-g3d). gtaxl only. */

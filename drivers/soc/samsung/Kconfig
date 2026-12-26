@@ -75,4 +75,11 @@ config SAMSUNG_PM_CHECK_CHUNKSIZE
 config EXYNOS_REGULATOR_COUPLER
 	bool "Exynos SoC Regulator Coupler" if COMPILE_TEST
 	depends on ARCH_EXYNOS || COMPILE_TEST
+
+config GTAXL_CAMERA_SENSOR_ID
+	bool "Galaxy Tab A camera sensor ID sysfs"
+	depends on ARCH_EXYNOS && OF
+	help
+	  Expose /sys/class/camera/*_sensorid for the stock camera HAL.
+
 endif
