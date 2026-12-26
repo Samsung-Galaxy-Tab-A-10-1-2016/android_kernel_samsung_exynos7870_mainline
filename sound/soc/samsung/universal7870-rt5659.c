@@ -14,7 +14,6 @@
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <sound/jack.h>
-#include <sound/pcm_params.h>
 #include <sound/soc.h>
 
 #include "i2s.h"
@@ -64,27 +63,27 @@ static const struct snd_kcontrol_new universal7870_controls[] = {
 	SOC_DAPM_PIN_SWITCH("Main Mic"),
 };
 
-static int universal7870_rt5659_hw_params(struct snd_pcm_substream *substream,
-					  struct snd_pcm_hw_params *params)
+static int universal7870_rt5659_init(struct snd_soc_pcm_runtime *rtd)
 {
-	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+	struct universal7870_rt5659_priv *priv =
+		snd_soc_card_get_drvdata(rtd->card);
 	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
 	int ret;
 
+	/*
+	 * DAPM brings up a codec-to-codec link by calling the DAI ops only,
+	 * the link's own ops never run. The clocks are fixed, so set them
+	 * once here.
+	 */
 	ret = snd_soc_dai_set_pll(codec_dai, 0, RT5659_PLL1_S_MCLK,
 				  CODEC_MCLK_RATE, CODEC_SYSCLK_RATE);
 	if (ret)
 		return ret;
 
-	return snd_soc_dai_set_sysclk(codec_dai, RT5659_SCLK_S_PLL1,
-				      CODEC_SYSCLK_RATE, SND_SOC_CLOCK_IN);
-}
-
-static int universal7870_rt5659_init(struct snd_soc_pcm_runtime *rtd)
-{
-	struct universal7870_rt5659_priv *priv =
-		snd_soc_card_get_drvdata(rtd->card);
-	int ret;
+	ret = snd_soc_dai_set_sysclk(codec_dai, RT5659_SCLK_S_PLL1,
+				     CODEC_SYSCLK_RATE, SND_SOC_CLOCK_IN);
+	if (ret)
+		return ret;
 
 	ret = snd_soc_card_jack_new_pins(rtd->card, "Headset",
 					 SND_JACK_HEADSET | SND_JACK_BTN_0,
@@ -102,10 +101,6 @@ static int universal7870_rt5659_init(struct snd_soc_pcm_runtime *rtd)
 
 	return 0;
 }
-
-static const struct snd_soc_ops universal7870_rt5659_ops = {
-	.hw_params = universal7870_rt5659_hw_params,
-};
 
 /* I2S0 -> audio mixer (S1402X) -> RT5659 */
 SND_SOC_DAILINK_DEFS(pri,
@@ -155,7 +150,6 @@ static struct snd_soc_dai_link universal7870_rt5659_dai[] = {
 	},
 	{
 		.name = "mixer-codec",
-		.ops = &universal7870_rt5659_ops,
 		.init = universal7870_rt5659_init,
 		.c2c_params = &universal7870_codec_params,
 		.num_c2c_params = 1,
