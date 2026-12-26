@@ -51,6 +51,47 @@
 	};
 };
 
+&sound {
+	samsung,audio-mixer = <&audmixer>;
+	samsung,pmu-syscon = <&pmu_system_controller>;
+	/* stock exynos7870-gtaxllte_eur_open_05.dts */
+	samsung,audio-routing =
+		"HP", "HPOL",
+		"HP", "HPOR",
+		"RCV", "MONOOUT",
+		"SPK", "SPOL",
+		"SPK", "SPOR",
+		"IN1P", "Headset Mic",
+		"IN1N", "Headset Mic",
+		"IN3P", "MICBIAS2",
+		"IN3P", "Main Mic",
+		"IN3N", "Main Mic";
+	status = "okay";
+};
+
+&audmixer {
+	status = "okay";
+};
+
+&audio_codec {
+	/* stock: codec IRQ on gpd3-7 (gpa0-5 is the jack detect line) */
+	interrupt-parent = <&gpd3>;
+	interrupts = <7 IRQ_TYPE_EDGE_BOTH>;
+	ldo1-en-gpios = <&gpd3 2 GPIO_ACTIVE_HIGH>;
+	reset-gpios = <&gpd3 3 GPIO_ACTIVE_HIGH>;
+	realtek,in3-differential;
+	realtek,in4-differential;
+};
+
+/* codec 1.8V and 3.3V rails; the codec driver does not request them */
+&vdd_ldo30 {
+	regulator-always-on;
+};
+
+&vdd_ldo32 {
+	regulator-always-on;
+};
+
 &mbox_cp {
 	/* incoming calls and messages */
 	wakeup-source;

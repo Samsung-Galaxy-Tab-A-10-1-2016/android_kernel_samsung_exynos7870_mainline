@@ -8,13 +8,28 @@
 
 #include <linux/clk.h>
 #include <linux/gpio/consumer.h>
+#include <linux/mfd/syscon.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/regmap.h>
 #include <sound/jack.h>
+#include <sound/pcm_params.h>
 #include <sound/soc.h>
 
 #include "i2s.h"
+#include "../codecs/rt5659.h"
+
+/*
+ * As on stock 3.18, the codec MCLK is the 26 MHz oscillator driven on
+ * CLKOUT. clk-exynos-clkout does not provide that output on Exynos7870.
+ */
+#define PMU_DEBUG			0x0a00
+#define PMU_CLKOUT_MASK			0x1f01
+#define PMU_CLKOUT_XXTI			0x1f00
+
+#define CODEC_MCLK_RATE			26000000
+#define CODEC_SYSCLK_RATE		24576000
 
 struct universal7870_rt5659_priv {
 	struct snd_soc_card card;
@@ -24,13 +39,29 @@ struct universal7870_rt5659_priv {
 
 static struct snd_soc_jack_pin headset_jack_pins[] = {
 	{
-		.pin = "HEADPHONE",
+		.pin = "HP",
 		.mask = SND_JACK_HEADPHONE,
 	},
 	{
-		.pin = "HEADSETMIC",
+		.pin = "Headset Mic",
 		.mask = SND_JACK_MICROPHONE,
 	},
+};
+
+static const struct snd_soc_dapm_widget universal7870_widgets[] = {
+	SND_SOC_DAPM_HP("HP", NULL),
+	SND_SOC_DAPM_SPK("SPK", NULL),
+	SND_SOC_DAPM_SPK("RCV", NULL),
+	SND_SOC_DAPM_MIC("Headset Mic", NULL),
+	SND_SOC_DAPM_MIC("Main Mic", NULL),
+};
+
+static const struct snd_kcontrol_new universal7870_controls[] = {
+	SOC_DAPM_PIN_SWITCH("HP"),
+	SOC_DAPM_PIN_SWITCH("SPK"),
+	SOC_DAPM_PIN_SWITCH("RCV"),
+	SOC_DAPM_PIN_SWITCH("Headset Mic"),
+	SOC_DAPM_PIN_SWITCH("Main Mic"),
 };
 
 static int universal7870_rt5659_hw_params(struct snd_pcm_substream *substream,
@@ -38,14 +69,15 @@ static int universal7870_rt5659_hw_params(struct snd_pcm_substream *substream,
 {
 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
 	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
-	unsigned int freq = params_rate(params) * 256;
 	int ret;
 
-	ret = snd_soc_dai_set_sysclk(codec_dai, 0, freq, SND_SOC_CLOCK_IN);
-	if (ret < 0 && ret != -ENOTSUPP)
+	ret = snd_soc_dai_set_pll(codec_dai, 0, RT5659_PLL1_S_MCLK,
+				  CODEC_MCLK_RATE, CODEC_SYSCLK_RATE);
+	if (ret)
 		return ret;
 
-	return 0;
+	return snd_soc_dai_set_sysclk(codec_dai, RT5659_SCLK_S_PLL1,
+				      CODEC_SYSCLK_RATE, SND_SOC_CLOCK_IN);
 }
 
 static int universal7870_rt5659_init(struct snd_soc_pcm_runtime *rtd)
@@ -75,20 +107,43 @@ static const struct snd_soc_ops universal7870_rt5659_ops = {
 	.hw_params = universal7870_rt5659_hw_params,
 };
 
+/* I2S0 -> audio mixer (S1402X) -> RT5659 */
 SND_SOC_DAILINK_DEFS(pri,
 	DAILINK_COMP_ARRAY(COMP_CPU(SAMSUNG_I2S_DAI)),
-	DAILINK_COMP_ARRAY(COMP_CODEC(NULL, "rt5659-aif1")),
+	DAILINK_COMP_ARRAY(COMP_CODEC(NULL, "audmixer-ap")),
 	DAILINK_COMP_ARRAY(COMP_EMPTY()));
+
+SND_SOC_DAILINK_DEF(mixer_cpu,
+	DAILINK_COMP_ARRAY(COMP_CPU("audmixer-codec")));
+SND_SOC_DAILINK_DEF(mixer_codec,
+	DAILINK_COMP_ARRAY(COMP_CODEC(NULL, "rt5659-aif1")));
+
+static const struct snd_soc_pcm_stream universal7870_codec_params = {
+	.formats = SNDRV_PCM_FMTBIT_S24_LE,
+	.rate_min = 48000,
+	.rate_max = 48000,
+	.channels_min = 2,
+	.channels_max = 2,
+};
 
 static struct snd_soc_dai_link universal7870_rt5659_dai[] = {
 	{
+		/* PCM device 0: playback and capture of the audio HAL */
 		.name = "universal7870-rt5659-pri",
 		.stream_name = "i2s0-pri",
-		.ops = &universal7870_rt5659_ops,
-		.init = universal7870_rt5659_init,
 		.dai_fmt = SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF |
 			   SND_SOC_DAIFMT_CBC_CFC,
 		SND_SOC_DAILINK_REG(pri),
+	},
+	{
+		.name = "mixer-codec",
+		.ops = &universal7870_rt5659_ops,
+		.init = universal7870_rt5659_init,
+		.c2c_params = &universal7870_codec_params,
+		.num_c2c_params = 1,
+		.dai_fmt = SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF |
+			   SND_SOC_DAIFMT_CBC_CFC,
+		SND_SOC_DAILINK_REG(mixer_cpu, mixer_codec),
 	},
 };
 
@@ -98,7 +153,8 @@ static int universal7870_rt5659_probe(struct platform_device *pdev)
 	struct device_node *np = dev->of_node;
 	struct universal7870_rt5659_priv *priv;
 	struct snd_soc_card *card;
-	struct device_node *cpu_np, *codec_np;
+	struct device_node *cpu_np, *codec_np, *mixer_np;
+	struct regmap *pmu;
 	int ret;
 
 	priv = devm_kzalloc(dev, sizeof(*priv), GFP_KERNEL);
@@ -111,7 +167,21 @@ static int universal7870_rt5659_probe(struct platform_device *pdev)
 	card->name = "universal7870-rt5659";
 	card->dai_link = universal7870_rt5659_dai;
 	card->num_links = ARRAY_SIZE(universal7870_rt5659_dai);
+	card->dapm_widgets = universal7870_widgets;
+	card->num_dapm_widgets = ARRAY_SIZE(universal7870_widgets);
+	card->controls = universal7870_controls;
+	card->num_controls = ARRAY_SIZE(universal7870_controls);
 	snd_soc_card_set_drvdata(card, priv);
+
+	pmu = syscon_regmap_lookup_by_phandle(np, "samsung,pmu-syscon");
+	if (IS_ERR(pmu))
+		return dev_err_probe(dev, PTR_ERR(pmu),
+				     "missing samsung,pmu-syscon\n");
+
+	ret = regmap_update_bits(pmu, PMU_DEBUG, PMU_CLKOUT_MASK,
+				 PMU_CLKOUT_XXTI);
+	if (ret)
+		return ret;
 
 	if (of_property_present(np, "samsung,audio-routing")) {
 		ret = snd_soc_of_parse_audio_routing(card,
@@ -132,9 +202,19 @@ static int universal7870_rt5659_probe(struct platform_device *pdev)
 				     "missing samsung,audio-codec phandle\n");
 	}
 
+	mixer_np = of_parse_phandle(np, "samsung,audio-mixer", 0);
+	if (!mixer_np) {
+		of_node_put(codec_np);
+		of_node_put(cpu_np);
+		return dev_err_probe(dev, -EINVAL,
+				     "missing samsung,audio-mixer phandle\n");
+	}
+
 	universal7870_rt5659_dai[0].cpus->of_node = cpu_np;
 	universal7870_rt5659_dai[0].platforms->of_node = cpu_np;
-	universal7870_rt5659_dai[0].codecs->of_node = codec_np;
+	universal7870_rt5659_dai[0].codecs->of_node = mixer_np;
+	universal7870_rt5659_dai[1].cpus->of_node = mixer_np;
+	universal7870_rt5659_dai[1].codecs->of_node = codec_np;
 
 	priv->xclkout = devm_clk_get_optional_enabled(dev, "xclkout");
 	if (IS_ERR(priv->xclkout)) {
@@ -144,6 +224,7 @@ static int universal7870_rt5659_probe(struct platform_device *pdev)
 
 	ret = devm_snd_soc_register_card(dev, card);
 put_nodes:
+	of_node_put(mixer_np);
 	of_node_put(cpu_np);
 	of_node_put(codec_np);
 	return ret;
