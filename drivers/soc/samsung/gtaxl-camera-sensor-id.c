@@ -28,8 +28,35 @@ static ssize_t front_sensorid_show(struct device *dev,
 }
 static DEVICE_ATTR_RO(front_sensorid);
 
-static struct attribute *rear_attrs[] = { &dev_attr_rear_sensorid.attr, NULL };
-static struct attribute *front_attrs[] = { &dev_attr_front_sensorid.attr, NULL };
+/*
+ * The HAL splits these on spaces and crashes on an empty read. Stock reads
+ * the rear string from the module EEPROM, which is not accessible here.
+ */
+static ssize_t rear_camfw_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "UNKNOWN UNKNOWN\n");
+}
+static DEVICE_ATTR_RO(rear_camfw);
+
+/* stock format for a front sensor without EEPROM: "<sensor name> N" */
+static ssize_t front_camfw_show(struct device *dev,
+				struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "SR259 N\n");
+}
+static DEVICE_ATTR_RO(front_camfw);
+
+static struct attribute *rear_attrs[] = {
+	&dev_attr_rear_sensorid.attr,
+	&dev_attr_rear_camfw.attr,
+	NULL
+};
+static struct attribute *front_attrs[] = {
+	&dev_attr_front_sensorid.attr,
+	&dev_attr_front_camfw.attr,
+	NULL
+};
 ATTRIBUTE_GROUPS(rear);
 ATTRIBUTE_GROUPS(front);
 
