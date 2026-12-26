@@ -156,6 +156,14 @@ static void legacy_dev_rx(struct exmodem_port *port, struct sk_buff *skb)
 	wake_up(&d->wq);
 }
 
+/* TEMP D29: cbd retries forever, so cap what the diagnostic may print */
+static atomic_t gtaxl_d29_budget = ATOMIC_INIT(300);
+
+static bool gtaxl_d29(void)
+{
+	return atomic_dec_if_positive(&gtaxl_d29_budget) >= 0;
+}
+
 static int legacy_open(struct inode *inode, struct file *filp)
 {
 	struct legacy_dev *d = container_of(filp->private_data,
@@ -170,6 +178,10 @@ static int legacy_open(struct inode *inode, struct file *filp)
 	if (!ret)
 		d->opened++;
 	mutex_unlock(&d->open_lock);
+	/* TEMP D29 */
+	if (gtaxl_d29())
+		dev_info(d->misc.this_device, "gtaxl-d29: %s open -> %d\n",
+			 current->comm, ret);
 	if (ret)
 		return ret;
 
@@ -296,6 +308,12 @@ static int legacy_xmit_boot(struct exmodem *md, void __user *arg)
 	if (copy_from_user(&mf, arg, sizeof(mf)))
 		return -EFAULT;
 
+	/* TEMP D29 */
+	if (gtaxl_d29())
+		dev_info(md->dev,
+			 "gtaxl-d29: xmit mode %u size %#x m_off %#x b_off %#x len %#x\n",
+			 mf.mode, mf.size, mf.m_offset, mf.b_offset, mf.len);
+
 	src = u64_to_user_ptr(mf.binary);
 
 	buf = kvmalloc(LEGACY_XMIT_CHUNK, GFP_KERNEL);
@@ -347,7 +365,8 @@ static int legacy_srinfo(struct exmodem *md, void __user *arg, bool set)
 
 static void legacy_tx_flow(struct exmodem *md, bool stop);
 
-static long legacy_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+static long legacy_do_ioctl(struct file *filp, unsigned int cmd,
+			    unsigned long arg)
 {
 	struct legacy_dev *d = filp->private_data;
 	struct exmodem *md = d->lg->md;
@@ -386,6 +405,11 @@ static long legacy_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	case IOCTL_SECURITY_REQ:
 		if (copy_from_user(&msr, uarg, sizeof(msr)))
 			return -EFAULT;
+		/* TEMP D29 */
+		if (gtaxl_d29())
+			dev_info(md->dev,
+				 "gtaxl-d29: sec mode %u boot %#x main %#x\n",
+				 msr.mode, msr.size_boot, msr.size_main);
 		return exmodem_security(md, msr.mode, msr.size_boot,
 					msr.size_main);
 	case IOCTL_MODEM_CRASH_REASON:
@@ -409,6 +433,25 @@ static long legacy_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	default:
 		return -EINVAL;
 	}
+}
+
+/* TEMP D29: which step of the vendor boot daemon fails */
+static long legacy_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+{
+	struct legacy_dev *d = filp->private_data;
+	long ret = legacy_do_ioctl(filp, cmd, arg);
+
+	/* the state is polled: rate limit it and keep it off the budget */
+	if (cmd == IOCTL_MODEM_STATUS)
+		dev_info_ratelimited(d->misc.this_device,
+				     "gtaxl-d29: %s status -> %ld\n",
+				     current->comm, ret);
+	else if (gtaxl_d29())
+		dev_info(d->misc.this_device,
+			 "gtaxl-d29: %s ioctl %#x -> %ld\n",
+			 current->comm, cmd, ret);
+
+	return ret;
 }
 
 static const struct file_operations legacy_fops = {
