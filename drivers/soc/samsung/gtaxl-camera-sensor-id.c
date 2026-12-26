@@ -10,9 +10,16 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/soc/samsung/gtaxl-camera.h>
 #include <linux/sysfs.h>
 
 static u32 rear_id, front_id;
+static struct class *camera_class;
+
+struct class *gtaxl_camera_class(void)
+{
+	return READ_ONCE(camera_class);
+}
 
 static ssize_t rear_sensorid_show(struct device *dev,
 				  struct device_attribute *attr, char *buf)
@@ -92,6 +99,7 @@ static int gtaxl_camera_id_probe(struct platform_device *pdev)
 		goto err_rear;
 	}
 
+	WRITE_ONCE(camera_class, cls);
 	return 0;
 
 err_rear:

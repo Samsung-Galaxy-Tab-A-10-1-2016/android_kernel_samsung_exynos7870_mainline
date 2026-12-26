@@ -183,3 +183,12 @@
 		battery,swelling_high_temp_recov = <390>;
 	};
 };
+
+/* rear torch LED on the SM5703 flash output */
+&i2c4 {
+	sm5703-mfd@49 {
+		sm5703-fled {
+			compatible = "siliconmitus,sm5703-fled";
+		};
+	};
+};

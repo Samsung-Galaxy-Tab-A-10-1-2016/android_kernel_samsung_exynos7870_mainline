@@ -76,6 +76,15 @@ config EXYNOS_REGULATOR_COUPLER
 	bool "Exynos SoC Regulator Coupler" if COMPILE_TEST
 	depends on ARCH_EXYNOS || COMPILE_TEST
 
+config GTAXL_CAMERA_TORCH
+	bool "Samsung gtaxl rear torch on the SM5703"
+	depends on MFD_SM5703=y && GTAXL_CAMERA_SENSOR_ID
+	help
+	  Rear torch of the Galaxy Tab A 10.1 with the sysfs file the
+	  Samsung camera HAL writes to,
+	  /sys/class/camera/flash/rear_torch_flash. The LED is driven
+	  through the SM5703 registers over I2C, without GPIOs.
+
 config GTAXL_CAMERA_SENSOR_ID
 	bool "Galaxy Tab A camera sensor ID sysfs"
 	depends on ARCH_EXYNOS && OF
