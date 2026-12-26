@@ -1736,7 +1736,7 @@ static const struct samsung_i2s_dai_data i2sv5_dai_type_i2s1 __maybe_unused = {
 };
 
 static const struct samsung_i2s_dai_data exynos7870_dai_type __maybe_unused = {
-	.quirks = QUIRK_NEED_RSTCLR,
+	.quirks = QUIRK_SEC_DAI | QUIRK_NEED_RSTCLR,
 	.pcm_rates = SNDRV_PCM_RATE_8000_192000,
 	.i2s_variant_regs = &i2sv5_i2s1_regs,
 };

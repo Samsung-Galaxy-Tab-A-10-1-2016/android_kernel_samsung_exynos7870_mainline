@@ -1445,8 +1445,8 @@
 			compatible = "samsung,exynos7870-i2s";
 			reg = <0x148a0000 0x100>;
 			interrupts = <GIC_SPI 69 IRQ_TYPE_LEVEL_HIGH>;
-			dmas = <&adma 0>, <&adma 2>;
-			dma-names = "tx", "rx";
+			dmas = <&adma 0>, <&adma 2>, <&adma 1>;
+			dma-names = "tx", "rx", "tx-sec";
 			#clock-cells = <1>;
 			#sound-dai-cells = <1>;
 

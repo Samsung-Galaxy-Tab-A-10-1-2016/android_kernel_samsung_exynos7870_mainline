@@ -113,6 +113,12 @@ SND_SOC_DAILINK_DEFS(pri,
 	DAILINK_COMP_ARRAY(COMP_CODEC(NULL, "audmixer-ap")),
 	DAILINK_COMP_ARRAY(COMP_EMPTY()));
 
+/* Secondary FIFO of I2S0, mixed into the same I2S stream */
+SND_SOC_DAILINK_DEFS(sec,
+	DAILINK_COMP_ARRAY(COMP_CPU(SAMSUNG_I2S_DAI_SEC)),
+	DAILINK_COMP_ARRAY(COMP_CODEC(NULL, "audmixer-ap")),
+	DAILINK_COMP_ARRAY(COMP_PLATFORM("148a0000.i2s-sec")));
+
 SND_SOC_DAILINK_DEF(mixer_cpu,
 	DAILINK_COMP_ARRAY(COMP_CPU("audmixer-codec")));
 SND_SOC_DAILINK_DEF(mixer_codec,
@@ -134,6 +140,18 @@ static struct snd_soc_dai_link universal7870_rt5659_dai[] = {
 		.dai_fmt = SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF |
 			   SND_SOC_DAIFMT_CBC_CFC,
 		SND_SOC_DAILINK_REG(pri),
+	},
+	{
+		/*
+		 * PCM device 1: deep buffer playback of the audio HAL. The
+		 * device number is the link index, so this must stay second.
+		 */
+		.name = "universal7870-rt5659-sec",
+		.stream_name = "i2s0-sec",
+		.playback_only = 1,
+		.dai_fmt = SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF |
+			   SND_SOC_DAIFMT_CBC_CFC,
+		SND_SOC_DAILINK_REG(sec),
 	},
 	{
 		.name = "mixer-codec",
@@ -213,8 +231,10 @@ static int universal7870_rt5659_probe(struct platform_device *pdev)
 	universal7870_rt5659_dai[0].cpus->of_node = cpu_np;
 	universal7870_rt5659_dai[0].platforms->of_node = cpu_np;
 	universal7870_rt5659_dai[0].codecs->of_node = mixer_np;
-	universal7870_rt5659_dai[1].cpus->of_node = mixer_np;
-	universal7870_rt5659_dai[1].codecs->of_node = codec_np;
+	universal7870_rt5659_dai[1].cpus->of_node = cpu_np;
+	universal7870_rt5659_dai[1].codecs->of_node = mixer_np;
+	universal7870_rt5659_dai[2].cpus->of_node = mixer_np;
+	universal7870_rt5659_dai[2].codecs->of_node = codec_np;
 
 	priv->xclkout = devm_clk_get_optional_enabled(dev, "xclkout");
 	if (IS_ERR(priv->xclkout)) {
