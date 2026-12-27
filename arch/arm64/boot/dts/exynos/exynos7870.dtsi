@@ -459,7 +459,6 @@
 		opp-343000000 {
 			opp-hz = /bits/ 64 <343000000>;
 			opp-microvolt = <750000 750000 1006250>;
-			opp-suspend;
 		};
 
 		opp-450000000 {
