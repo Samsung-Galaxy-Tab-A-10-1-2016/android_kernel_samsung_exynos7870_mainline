@@ -17,3 +17,4 @@ obj-$(CONFIG_EXYNOS_REGULATOR_COUPLER) += exynos-regulator-coupler.o
 obj-$(CONFIG_SAMSUNG_PM_CHECK)	+= s3c-pm-check.o
 obj-$(CONFIG_GTAXL_CAMERA_SENSOR_ID)	+= gtaxl-camera-sensor-id.o
 obj-$(CONFIG_GTAXL_CAMERA_TORCH)	+= gtaxl-camera-torch.o
+obj-$(CONFIG_GTAXL_FIMC_LIB_PROBE)	+= gtaxl-fimc-lib-probe.o

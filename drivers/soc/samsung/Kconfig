@@ -85,6 +85,19 @@ config GTAXL_CAMERA_TORCH
 	  /sys/class/camera/flash/rear_torch_flash. The LED is driven
 	  through the SM5703 registers over I2C, without GPIOs.
 
+config GTAXL_FIMC_LIB_PROBE
+	bool "Samsung gtaxl ISP library load probe (debug)"
+	depends on GTAXL_CAMERA_SENSOR_ID
+	depends on ARM64_VA_BITS_39 && ARM64_4K_PAGES && KERNEL_MODE_NEON
+	depends on !SHADOW_CALL_STACK && !CFI
+	select CRYPTO_LIB_SHA1
+	select FW_LOADER
+	help
+	  Loads fimc_is_lib.bin at its link address and calls only its entry
+	  functions, when root writes to
+	  /sys/devices/platform/gtaxl-fimc-lib/run. No camera hardware is
+	  touched. Say N unless bringing up the camera.
+
 config GTAXL_CAMERA_SENSOR_ID
 	bool "Galaxy Tab A camera sensor ID sysfs"
 	depends on ARCH_EXYNOS && OF
