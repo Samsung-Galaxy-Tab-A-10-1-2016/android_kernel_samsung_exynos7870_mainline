@@ -98,16 +98,6 @@ config GTAXL_FIMC_LIB_PROBE
 	  /sys/devices/platform/gtaxl-fimc-lib/run. No camera hardware is
 	  touched. Say N unless bringing up the camera.
 
-config GTAXL_CAMERA_SENSOR_PROBE
-	bool "Galaxy Tab A rear camera sensor power and ID check"
-	depends on ARCH_EXYNOS && OF && I2C=y
-	depends on COMMON_CLK && REGULATOR && GPIOLIB && PINCTRL
-	help
-	  Powers the rear S5K4H5YC sensor of the Galaxy Tab A 10.1 once
-	  at boot, reads its ID registers over I2C, prints them and powers
-	  it off again. This is a bring-up step and creates no video
-	  device.
-
 config GTAXL_CAMERA_SENSOR_ID
 	bool "Galaxy Tab A camera sensor ID sysfs"
 	depends on ARCH_EXYNOS && OF

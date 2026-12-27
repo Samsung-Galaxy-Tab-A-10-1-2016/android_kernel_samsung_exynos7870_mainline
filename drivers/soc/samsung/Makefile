@@ -18,4 +18,3 @@ obj-$(CONFIG_SAMSUNG_PM_CHECK)	+= s3c-pm-check.o
 obj-$(CONFIG_GTAXL_CAMERA_SENSOR_ID)	+= gtaxl-camera-sensor-id.o
 obj-$(CONFIG_GTAXL_CAMERA_TORCH)	+= gtaxl-camera-torch.o
 obj-$(CONFIG_GTAXL_FIMC_LIB_PROBE)	+= gtaxl-fimc-lib-probe.o
-obj-$(CONFIG_GTAXL_CAMERA_SENSOR_PROBE)	+= gtaxl-camera-sensor-probe.o

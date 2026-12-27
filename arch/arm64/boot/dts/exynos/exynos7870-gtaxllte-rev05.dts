@@ -230,25 +230,45 @@
 	clock-frequency = <400000>;
 	status = "okay";
 
-	camera-sensor@37 {
-		compatible = "samsung,gtaxl-s5k4h5yc-probe";
+	camera@37 {
+		compatible = "samsung,s5k4h5yc";
 		reg = <0x37>;
 
 		clocks = <&cmu_mif CLK_GOUT_MIF_CMU_ISP_SENSOR0>;
-		clock-names = "mclk";
 		assigned-clocks = <&cmu_mif CLK_MOUT_MIF_CMU_ISP_SENSOR0>,
 				  <&cmu_mif CLK_DOUT_MIF_CMU_ISP_SENSOR0>;
 		assigned-clock-parents = <&oscclk>;
 		assigned-clock-rates = <0>, <26000000>;
 
-		reset-gpios = <&gpf3 3 GPIO_ACTIVE_LOW>;
-		avdd-enable-gpios = <&gpd4 4 GPIO_ACTIVE_HIGH>;
-		vddcore-supply = <&vdd_ldo30>;
-		vddaf-supply = <&vdd_cam_af>;
-		vddio-supply = <&vdd_cam_io>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&fimc_is_mclk0_fn>;
 
-		pinctrl-names = "default", "mclk";
-		pinctrl-0 = <&fimc_is_mclk0_in>;
-		pinctrl-1 = <&fimc_is_mclk0_fn>;
+		avdd-supply = <&cam_avdd>;
+		dvdd-supply = <&vdd_ldo30>;
+		vddio-supply = <&vdd_cam_io>;
+		reset-gpios = <&gpf3 3 GPIO_ACTIVE_LOW>;
+
+		orientation = <1>;
+		rotation = <270>;
+
+		port {
+			/* remote-endpoint is added together with the CSIS node */
+			s5k4h5yc_out: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <344500000>;
+			};
+		};
+	};
+};
+
+/ {
+	/* rear sensor 2.8 V analog: external LDO enabled by gpd4-4 */
+	cam_avdd: regulator-cam-avdd {
+		compatible = "regulator-fixed";
+		regulator-name = "VDD_CAM_A2P8";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&gpd4 4 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
 	};
 };
