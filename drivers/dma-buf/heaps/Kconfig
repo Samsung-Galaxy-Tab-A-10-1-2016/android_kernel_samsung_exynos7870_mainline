@@ -22,3 +22,10 @@ config DMABUF_HEAPS_CMA_LEGACY
 	  from the CMA area's devicetree node, or "reserved" if the area is not
 	  defined in the devicetree. This uses the same underlying allocator as
 	  CONFIG_DMABUF_HEAPS_CMA.
+
+config DMABUF_HEAPS_ION_COMPAT
+	bool "/dev/ion compatibility on DMA-BUF heaps"
+	depends on DMABUF_HEAPS_SYSTEM
+	help
+	  Provide the modern ION allocation ioctl on /dev/ion, backed by the
+	  system heaps, for vendor userspace that uses libion.
