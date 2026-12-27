@@ -225,6 +225,24 @@
 	};
 };
 
+/* rear camera: CSIS0 only, the front sensor is not wired up yet */
+&csis {
+	phys = <&mipi_phy 0>;
+	phy-names = "csis0";
+	status = "okay";
+};
+
+&csis0_port {
+	csis0_in: endpoint {
+		data-lanes = <1 2 3 4>;
+		remote-endpoint = <&s5k4h5yc_out>;
+	};
+};
+
+&sysmmu_isp0 {
+	status = "okay";
+};
+
 /* rear camera sensor, stock hsi2c@138A0000 (SDA/SCL on gpf0-0/1) */
 &hsi2c1 {
 	clock-frequency = <400000>;
@@ -252,10 +270,10 @@
 		rotation = <270>;
 
 		port {
-			/* remote-endpoint is added together with the CSIS node */
 			s5k4h5yc_out: endpoint {
 				data-lanes = <1 2 3 4>;
 				link-frequencies = /bits/ 64 <344500000>;
+				remote-endpoint = <&csis0_in>;
 			};
 		};
 	};
