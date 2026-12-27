@@ -257,6 +257,7 @@
 
 &gpu {
 	power-domains = <&pd_g3d>;
+	mali-supply = <&vdd_buck2>;
 	status = "okay";
 };
 
