@@ -73,6 +73,14 @@
 #define E7870_ASV_SSA0_BASE		575000
 #define E7870_ASV_SSA0_STEP		25000
 
+/*
+ * The GPU's supply also feeds the memory and the buses. The bootloader leaves
+ * it at this voltage.
+ */
+#define E7870_ASV_RAIL_BOOT_VOLT	750000
+/* Added to the GPU levels, at least the vendor's 20 mV */
+#define E7870_ASV_GPU_MARGIN		25000
+
 static const unsigned int exynos7870_asv_ssa1_offset[] = {
 	0, 12500, 25000, 50000
 };
@@ -563,6 +571,44 @@ static int exynos7870_asv_init_subsys(struct exynos_asv *asv,
 	return 0;
 }
 
+/*
+ * The GPU may be the only regulator consumer of the supply it shares with the
+ * memory and the buses, whose frequencies can be left as the bootloader set
+ * them: no GPU level may go below what any of theirs needs. Without all of
+ * their tables, keep the GPU voltages from the device tree.
+ */
+static void exynos7870_asv_gpu_shared_rail(struct exynos_asv *asv,
+					   struct exynos_asv_subsys *subsys)
+{
+	struct exynos_asv_table *gpu = &subsys[0].table;
+	unsigned int floor = E7870_ASV_RAIL_BOOT_VOLT;
+	unsigned int i, lv;
+
+	if (!gpu->buf)
+		return;
+
+	/* The GPU is the first entry of exynos7870_asv_devs[] */
+	for (i = 1; i < ARRAY_SIZE(exynos7870_asv_devs); i++) {
+		const struct exynos_asv_table *table = &subsys[i].table;
+
+		if (!table->buf) {
+			dev_warn(asv->dev, "GPU: keeping DT voltages, no %s table\n",
+				 exynos7870_asv_devs[i].name);
+			gpu->buf = NULL;
+			return;
+		}
+
+		for (lv = 0; lv < table->num_rows; lv++)
+			floor = max(floor, table->buf[lv * 2 + 1]);
+	}
+
+	for (lv = 0; lv < gpu->num_rows; lv++)
+		gpu->buf[lv * 2 + 1] = max(gpu->buf[lv * 2 + 1], floor) +
+				       E7870_ASV_GPU_MARGIN;
+
+	dev_info(asv->dev, "GPU: shared supply floor %u uV\n", floor);
+}
+
 static void exynos7870_asv_update_dev(struct exynos7870_asv_dev *adev,
 				      struct device *dev)
 {
@@ -644,6 +690,8 @@ static int exynos7870_asv_init_devs(struct exynos_asv *asv)
 		if (ret)
 			return ret;
 	}
+
+	exynos7870_asv_gpu_shared_rail(asv, adev->subsys);
 
 	adev->nb.notifier_call = exynos7870_asv_dev_notify;
 	ret = bus_register_notifier(&platform_bus_type, &adev->nb);
