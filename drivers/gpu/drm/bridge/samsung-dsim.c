@@ -1272,8 +1272,25 @@ static void samsung_dsim_set_display_mode(struct samsung_dsim *dsi)
 		dev_dbg(dsi->dev, "calculated hfp: %u, hbp: %u, hsa: %u",
 			hfp, hbp, hsa);
 
-		reg = DSIM_CMD_ALLOW(0xf)
-			| DSIM_STABLE_VFP(m->vsync_start - m->vdisplay)
+		u32 cmd_allow = 0xf;
+		u32 stable_vfp = m->vsync_start - m->vdisplay;
+
+		/*
+		 * Exynos7870: program the porches as the vendor kernel does for
+		 * this panel (dsim_reg_7870.c dsim_reg_set_porch()): horizontal
+		 * values unscaled, one stable VFP line and the rest of the VFP,
+		 * less two lines, for commands.
+		 */
+		if (dsi->driver_data->fifoctrl_exynos7870 && stable_vfp > 3) {
+			hfp = m->hsync_start - m->hdisplay;
+			hbp = m->htotal - m->hsync_end;
+			hsa = m->hsync_end - m->hsync_start;
+			cmd_allow = min(stable_vfp - 3, 0xfu);
+			stable_vfp = 1;
+		}
+
+		reg = DSIM_CMD_ALLOW(cmd_allow)
+			| DSIM_STABLE_VFP(stable_vfp)
 			| DSIM_MAIN_VBP(m->vtotal - m->vsync_end);
 		samsung_dsim_write(dsi, DSIM_MVPORCH_REG, reg);
 
