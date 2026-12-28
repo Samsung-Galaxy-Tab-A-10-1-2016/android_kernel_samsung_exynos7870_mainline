@@ -26,8 +26,9 @@
 /* gtaxl (ROM 3.18 hx8279d_lcd_ctrl.c): backlight is driven by DCS commands to
  * the panel DDI itself - page 4 (0xB0 0x04), register 0xB8 = brightness_table
  * [ui_level]. FLED on SM5703 is the camera flash, not the LCD backlight.
+ * The levels run to 306 as in the vendor driver, where 306 gives DDI 255.
  */
-#define GTAXL_BL_UI_MAX		255
+#define GTAXL_BL_UI_MAX		306
 #define GTAXL_BL_UI_DEFAULT	117
 #define GTAXL_BL_DDI_PAGE4	{ 0xB0, 0x04 }
 
@@ -48,6 +49,10 @@ static const u8 gtaxl_brightness_table[GTAXL_BL_UI_MAX + 1] = {
 	162, 163, 163, 164, 165, 166, 167, 167, 168, 169, 170, 170, 171, 172, 173, 174,
 	174, 175, 176, 177, 177, 178, 179, 180, 181, 181, 182, 183, 184, 184, 185, 186,
 	187, 188, 188, 189, 190, 191, 191, 192, 193, 194, 195, 195, 196, 197, 198, 199,
+	199, 200, 201, 202, 202, 203, 204, 205, 206, 206, 207, 208, 209, 209, 210, 211,
+	212, 213, 213, 214, 215, 216, 216, 217, 218, 219, 220, 220, 221, 222, 223, 223,
+	224, 225, 226, 227, 227, 228, 229, 230, 230, 231, 232, 233, 234, 234, 235, 236,
+	237, 238, 255,
 };
 
 struct panel_cmd {
