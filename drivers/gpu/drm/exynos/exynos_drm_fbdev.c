@@ -256,6 +256,7 @@ static int exynos_fb_layer_get(struct fb_info *info, const u8 *win,
 	int fd = exynos_fb_win_u32(win, 8);
 	int fence_fd = exynos_fb_win_u32(win, 20);
 	int alpha = exynos_fb_win_u32(win, 24);
+	u32 format = exynos_fb_win_u32(win, 36);
 	u32 dw = exynos_fb_win_u32(win, 152);
 	u32 dh = exynos_fb_win_u32(win, 156);
 	int ret;
@@ -274,6 +275,14 @@ static int exynos_fb_layer_get(struct fb_info *info, const u8 *win,
 	}
 
 	l->blend = exynos_fb_win_u32(win, 28);
+	/*
+	 * XRGB, XBGR, RGBX and BGRX carry no alpha, the fourth byte is
+	 * undefined. Stock decon gives them no per-pixel alpha whatever the
+	 * blend mode says (decon_transp_length() == 0); plane alpha still
+	 * applies.
+	 */
+	if (l->blend <= 2 && format >= 4 && format <= 7)
+		l->blend = 0;
 	l->alpha = (alpha > 0 && alpha < 255) ? alpha : 255;
 	l->sx = exynos_fb_win_u32(win, 120);
 	l->sy = exynos_fb_win_u32(win, 124);
