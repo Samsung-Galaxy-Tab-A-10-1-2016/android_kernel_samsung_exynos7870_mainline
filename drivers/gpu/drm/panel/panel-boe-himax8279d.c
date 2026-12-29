@@ -331,6 +331,17 @@ static int boe_panel_prepare(struct drm_panel *panel)
 		gpiod_set_value(pinfo->enable_gpio, 1);
 		usleep_range(15000, 16000);
 
+		/*
+		 * Stock dsim_enable() initialises the link (lanes in LP-11)
+		 * before the reset pulse. Exynos DSIM only does that on the
+		 * first transfer, so send a NOP before the pulse.
+		 */
+		err = mipi_dsi_dcs_nop(pinfo->link);
+		if (err < 0) {
+			dev_err(panel->dev, "failed to start DSI link: %d\n", err);
+			goto poweroff;
+		}
+
 		gpiod_set_value(pinfo->reset_gpio, 0);
 		usleep_range(10000, 11000);
 		gpiod_set_value(pinfo->reset_gpio, 1);
