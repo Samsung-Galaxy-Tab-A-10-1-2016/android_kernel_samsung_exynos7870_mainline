@@ -21,6 +21,9 @@
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
 #include <linux/sync_file.h>
+#include <linux/workqueue.h>
+#include <linux/cpumask.h>
+#include <linux/moduleparam.h>
 
 #include <asm/cacheflush.h>
 #include <asm/simd.h>
@@ -179,6 +182,93 @@ static bool exynos_fb_copy_convert_cached(void *dst, struct dma_buf *dmabuf,
 #else
 	return false;
 #endif
+}
+
+/*
+ * The blit is CPU bound and every output row is independent, so it is cut into
+ * stripes: one runs in the caller, the rest on unbound workers, and all have
+ * finished before the caller goes on. exynos_fb_wq exists on gtaxl only.
+ * blit_threads=1 gives the old single-threaded behaviour.
+ */
+#define EXYNOS_FB_MAX_JOBS	4
+
+static unsigned int blit_threads = EXYNOS_FB_MAX_JOBS;
+module_param(blit_threads, uint, 0644);
+
+static struct workqueue_struct *exynos_fb_wq;
+
+struct exynos_fb_job {
+	struct work_struct work;
+	void (*fn)(struct exynos_fb_job *job);
+	const void *ctx;
+	size_t first, end;	/* rows or bytes, as fn defines */
+	u8 *line;		/* compose scratch row */
+};
+
+static void exynos_fb_job_work(struct work_struct *work)
+{
+	struct exynos_fb_job *job = container_of(work, struct exynos_fb_job,
+						 work);
+
+	job->fn(job);
+}
+
+static unsigned int exynos_fb_nr_jobs(void)
+{
+	if (!exynos_fb_wq)
+		return 1;
+	return clamp(READ_ONCE(blit_threads), 1U,
+		     min(num_online_cpus(), (unsigned int)EXYNOS_FB_MAX_JOBS));
+}
+
+static void exynos_fb_run_jobs(struct exynos_fb_job *job, unsigned int nr)
+{
+	unsigned int i;
+
+	for (i = 1; i < nr; i++) {
+		INIT_WORK_ONSTACK(&job[i].work, exynos_fb_job_work);
+		queue_work(exynos_fb_wq, &job[i].work);
+	}
+	job[0].fn(&job[0]);
+	for (i = 1; i < nr; i++) {
+		flush_work(&job[i].work);
+		destroy_work_on_stack(&job[i].work);
+	}
+}
+
+struct exynos_fb_copy_ctx {
+	void *dst;
+	struct dma_buf *dmabuf;
+	const void *src;
+	int rpos, gpos, bpos;
+};
+
+static void exynos_fb_copy_job(struct exynos_fb_job *job)
+{
+	const struct exynos_fb_copy_ctx *c = job->ctx;
+	size_t len = job->end - job->first;
+
+	if (!exynos_fb_copy_convert_cached(c->dst + job->first, c->dmabuf,
+					   c->src + job->first, len,
+					   c->rpos, c->gpos, c->bpos))
+		exynos_fb_copy_convert(c->dst + job->first, c->src + job->first,
+				       len, c->rpos, c->gpos, c->bpos);
+}
+
+/* Single-buffer blit. Stripes start on page boundaries of the source. */
+static void exynos_fb_copy(const struct exynos_fb_copy_ctx *c, size_t len)
+{
+	struct exynos_fb_job job[EXYNOS_FB_MAX_JOBS];
+	unsigned int nr = exynos_fb_nr_jobs(), i;
+	size_t chunk = PAGE_ALIGN(DIV_ROUND_UP(len, nr));
+
+	for (i = 0; i < nr; i++) {
+		job[i].fn = exynos_fb_copy_job;
+		job[i].ctx = c;
+		job[i].first = min(len, i * chunk);
+		job[i].end = min(len, (i + 1) * chunk);
+	}
+	exynos_fb_run_jobs(job, nr);
 }
 
 /*
@@ -370,6 +460,37 @@ static void exynos_fb_blend_row(u8 *dst, const struct exynos_fb_layer *l, u32 y)
 	}
 }
 
+struct exynos_fb_compose_ctx {
+	struct fb_info *info;
+	const struct exynos_fb_layer *layer;
+	unsigned int nr;
+	size_t row;
+};
+
+static void exynos_fb_compose_job(struct exynos_fb_job *job)
+{
+	const struct exynos_fb_compose_ctx *c = job->ctx;
+	struct fb_info *info = c->info;
+	u8 *line = job->line;
+	unsigned int i;
+	u32 y;
+
+	for (y = job->first; y < job->end; y++) {
+		size_t dst = (size_t)y * info->fix.line_length;
+
+		if (dst + c->row > info->screen_size)
+			break;
+		memset(line, 0, c->row);
+		for (i = 0; i < c->nr; i++)
+			if (y >= c->layer[i].dy &&
+			    y - c->layer[i].dy < c->layer[i].h)
+				exynos_fb_blend_row(line, &c->layer[i], y);
+		/* R,G,B,x composer order -> XRGB8888 scanout */
+		exynos_fb_copy_convert(info->screen_buffer + dst, line, c->row,
+				       0, 1, 2);
+	}
+}
+
 /*
  * Compose all buffer windows, bottom to top, one line at a time in a cached
  * buffer, so the live scanout buffer only ever receives finished pixels.
@@ -380,10 +501,10 @@ static noinline_for_stack int exynos_fb_compose(struct fb_info *info,
 	struct exynos_fb_layer layer[EXYNOS_FB_NR_WIN];
 	size_t row = (size_t)info->var.xres * 4;
 	unsigned int i, nr = 0;
+	unsigned int jobs = exynos_fb_nr_jobs();
 	u8 *line;
-	u32 y;
 
-	line = kmalloc(row, GFP_KERNEL);
+	line = kmalloc_array(jobs, row, GFP_KERNEL);
 	if (!line)
 		return -ENOMEM;
 
@@ -396,18 +517,21 @@ static noinline_for_stack int exynos_fb_compose(struct fb_info *info,
 			nr++;
 	}
 
-	for (y = 0; nr && y < info->var.yres; y++) {
-		size_t dst = (size_t)y * info->fix.line_length;
+	if (nr) {
+		struct exynos_fb_compose_ctx c = {
+			.info = info, .layer = layer, .nr = nr, .row = row,
+		};
+		struct exynos_fb_job job[EXYNOS_FB_MAX_JOBS];
+		u32 chunk = DIV_ROUND_UP(info->var.yres, jobs);
 
-		if (dst + row > info->screen_size)
-			break;
-		memset(line, 0, row);
-		for (i = 0; i < nr; i++)
-			if (y >= layer[i].dy && y - layer[i].dy < layer[i].h)
-				exynos_fb_blend_row(line, &layer[i], y);
-		/* R,G,B,x composer order -> XRGB8888 scanout */
-		exynos_fb_copy_convert(info->screen_buffer + dst, line, row,
-				       0, 1, 2);
+		for (i = 0; i < jobs; i++) {
+			job[i].fn = exynos_fb_compose_job;
+			job[i].ctx = &c;
+			job[i].first = min(info->var.yres, i * chunk);
+			job[i].end = min(info->var.yres, (i + 1) * chunk);
+			job[i].line = line + i * row;
+		}
+		exynos_fb_run_jobs(job, jobs);
 	}
 
 	while (nr--) {
@@ -561,10 +685,15 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	copy = min_t(size_t, (size_t)w * h * 4, info->screen_size);
 	copy = min_t(size_t, copy, dmabuf->size);
 	t2a = ktime_get_ns();
-	if (!exynos_fb_copy_convert_cached(info->screen_buffer, dmabuf,
-					   map.vaddr, copy, rpos, gpos, bpos))
-		exynos_fb_copy_convert(info->screen_buffer, map.vaddr, copy,
-				       rpos, gpos, bpos);
+	{
+		struct exynos_fb_copy_ctx c = {
+			.dst = info->screen_buffer, .dmabuf = dmabuf,
+			.src = map.vaddr,
+			.rpos = rpos, .gpos = gpos, .bpos = bpos,
+		};
+
+		exynos_fb_copy(&c, copy);
+	}
 	t2b = ktime_get_ns();
 	/* TEMP D22: raw composer format and source/dest pixel bytes */
 	{
@@ -734,6 +863,13 @@ int exynos_drm_fbdev_driver_fbdev_probe(struct drm_fb_helper *helper,
 	fbdev_dma_dev = to_dma_dev(dev);
 	fbdev_dma_addr = exynos_gem->dma_addr;
 	fbdev_dma_size = size;
+
+	/* without it the blit just stays single-threaded */
+	if (!exynos_fb_wq &&
+	    (of_machine_is_compatible("samsung,gtaxllte") ||
+	     of_machine_is_compatible("samsung,gtaxlwifi")))
+		exynos_fb_wq = alloc_workqueue("gtaxl-blit",
+					       WQ_UNBOUND | WQ_HIGHPRI, 0);
 
 	helper->fb =
 		exynos_drm_framebuffer_init(dev,
