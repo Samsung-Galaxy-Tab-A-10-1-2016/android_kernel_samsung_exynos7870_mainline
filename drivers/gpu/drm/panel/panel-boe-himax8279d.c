@@ -247,7 +247,19 @@ static int boe_panel_disable(struct drm_panel *panel)
 		mutex_unlock(&pinfo->bl_lock);
 	}
 
-	err = mipi_dsi_dcs_set_display_off(pinfo->link);
+	if (pinfo->gtaxl_boe) {
+		/* ROM 3.18 hx8279d_exit(): SEQ_TABLE_0 + SEQ_DISPLAY_OFF
+		 * (0xB3 0x8C = display off, BL off). Generic DCS 0x28 is
+		 * not part of the vendor contract for this DDI. */
+		static const u8 page0[] = { 0xB0, 0x00 };
+		static const u8 off[] = { 0xB3, 0x8C };
+
+		err = mipi_dsi_dcs_write_buffer(pinfo->link, page0, sizeof(page0));
+		if (err >= 0)
+			err = mipi_dsi_dcs_write_buffer(pinfo->link, off, sizeof(off));
+	} else {
+		err = mipi_dsi_dcs_set_display_off(pinfo->link);
+	}
 	if (err < 0) {
 		dev_err(panel->dev, "failed to set display off: %d\n", err);
 		return err;
@@ -261,16 +273,32 @@ static int boe_panel_unprepare(struct drm_panel *panel)
 	struct panel_info *pinfo = to_panel_info(panel);
 	int err;
 
-	err = mipi_dsi_dcs_set_display_off(pinfo->link);
-	if (err < 0)
-		dev_err(panel->dev, "failed to set display off: %d\n", err);
+	if (pinfo->gtaxl_boe) {
+		/* ROM 3.18 hx8279d_exit(): 50ms, SEQ_TABLE_0 + SEQ_SLEEP_IN
+		 * (0xB2 0x00), 120ms, then panel power off. */
+		static const u8 page0[] = { 0xB0, 0x00 };
+		static const u8 sleep_in[] = { 0xB2, 0x00 };
 
-	err = mipi_dsi_dcs_enter_sleep_mode(pinfo->link);
-	if (err < 0)
-		dev_err(panel->dev, "failed to enter sleep mode: %d\n", err);
+		msleep(50);
+		err = mipi_dsi_dcs_write_buffer(pinfo->link, page0, sizeof(page0));
+		if (err >= 0)
+			err = mipi_dsi_dcs_write_buffer(pinfo->link, sleep_in,
+							sizeof(sleep_in));
+		if (err < 0)
+			dev_err(panel->dev, "failed to enter vendor sleep mode: %d\n", err);
+		msleep(120);
+	} else {
+		err = mipi_dsi_dcs_set_display_off(pinfo->link);
+		if (err < 0)
+			dev_err(panel->dev, "failed to set display off: %d\n", err);
 
-	/* sleep_mode_delay: 1ms - 2ms */
-	usleep_range(1000, 2000);
+		err = mipi_dsi_dcs_enter_sleep_mode(pinfo->link);
+		if (err < 0)
+			dev_err(panel->dev, "failed to enter sleep mode: %d\n", err);
+
+		/* sleep_mode_delay: 1ms - 2ms */
+		usleep_range(1000, 2000);
+	}
 
 	disable_gpios(pinfo);
 
@@ -352,9 +380,12 @@ send_init:
 		goto poweroff;
 	}
 
-	/* the vendor driver waits here after its backlight table */
-	if (pinfo->gtaxl_boe)
+	/* ROM 3.18 hx8279d_init() ends with 110ms after the backlight table;
+	 * there is no generic DCS 0x11 (sleep out) in the vendor sequence. */
+	if (pinfo->gtaxl_boe) {
 		msleep(110);
+		return 0;
+	}
 
 	err = mipi_dsi_dcs_exit_sleep_mode(pinfo->link);
 	if (err < 0) {
