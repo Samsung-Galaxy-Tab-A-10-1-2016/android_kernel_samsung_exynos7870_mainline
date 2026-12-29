@@ -28,14 +28,11 @@
 #include <asm/cacheflush.h>
 #include <asm/simd.h>
 
-#include <drm/drm_client.h>
-#include <drm/drm_crtc.h>
 #include <drm/drm_crtc_helper.h>
 #include <drm/drm_drv.h>
 #include <drm/drm_fb_helper.h>
 #include <drm/drm_framebuffer.h>
 #include <drm/drm_gem_framebuffer_helper.h>
-#include <drm/drm_modeset_lock.h>
 #include <drm/drm_prime.h>
 #include <drm/exynos_drm.h>
 
@@ -50,70 +47,6 @@
 static struct device *fbdev_dma_dev;
 static dma_addr_t fbdev_dma_addr;
 static size_t fbdev_dma_size;
-static unsigned int fbdev_pages = 1;	/* 2 on gtaxl if the memory was there */
-
-static bool blit_flip = true;
-module_param(blit_flip, bool, 0644);
-
-/* Make the CPU writes to one screen page visible to DECON. */
-static void exynos_fb_sync_page(struct fb_info *info, u32 yoffset)
-{
-	if (fbdev_dma_dev && fbdev_dma_size)
-		dma_sync_single_for_device(fbdev_dma_dev, fbdev_dma_addr +
-					   (size_t)yoffset * info->fix.line_length,
-					   fbdev_dma_size / fbdev_pages,
-					   DMA_TO_DEVICE);
-}
-
-/*
- * A flip commits through the DRM client, which would switch a blanked display
- * back on. fb_blank and this ioctl are both serialised by lock_fb_info().
- */
-static bool exynos_fb_can_flip(struct fb_info *info)
-{
-	struct drm_fb_helper *helper = info->par;
-	struct drm_mode_set *modeset;
-	bool active = false;
-
-	if (fbdev_pages < 2 || !READ_ONCE(blit_flip))
-		return false;
-
-	mutex_lock(&helper->client.modeset_mutex);
-	drm_client_for_each_modeset(modeset, &helper->client) {
-		if (!modeset->num_connectors)
-			continue;
-		drm_modeset_lock(&modeset->crtc->mutex, NULL);
-		active |= modeset->crtc->state->active;
-		drm_modeset_unlock(&modeset->crtc->mutex);
-	}
-	mutex_unlock(&helper->client.modeset_mutex);
-	return active;
-}
-
-/*
- * Show the page at yoffset. The commit is blocking and returns after a vblank,
- * so the other page is free to draw into. If it is refused, put the finished
- * frame on the visible page instead.
- */
-static bool exynos_fb_flip(struct fb_info *info, u32 yoffset)
-{
-	struct fb_var_screeninfo var = info->var;
-	size_t page = fbdev_dma_size / fbdev_pages;
-	int ret;
-
-	var.yoffset = yoffset;
-	ret = drm_fb_helper_pan_display(&var, info);
-	if (!ret)
-		return true;
-
-	pr_warn_ratelimited("gtaxl: flip refused: %d\n", ret);
-	memcpy(info->screen_buffer +
-	       (size_t)info->var.yoffset * info->fix.line_length,
-	       info->screen_buffer + (size_t)yoffset * info->fix.line_length,
-	       page);
-	exynos_fb_sync_page(info, info->var.yoffset);
-	return false;
-}
 
 static int exynos_drm_fb_mmap(struct fb_info *info, struct vm_area_struct *vma)
 {
@@ -530,7 +463,6 @@ static void exynos_fb_blend_row(u8 *dst, const struct exynos_fb_layer *l, u32 y)
 struct exynos_fb_compose_ctx {
 	struct fb_info *info;
 	const struct exynos_fb_layer *layer;
-	void *out;		/* screen page being drawn */
 	unsigned int nr;
 	size_t row;
 };
@@ -546,7 +478,7 @@ static void exynos_fb_compose_job(struct exynos_fb_job *job)
 	for (y = job->first; y < job->end; y++) {
 		size_t dst = (size_t)y * info->fix.line_length;
 
-		if (dst + c->row > info->screen_size / fbdev_pages)
+		if (dst + c->row > info->screen_size)
 			break;
 		memset(line, 0, c->row);
 		for (i = 0; i < c->nr; i++)
@@ -554,24 +486,23 @@ static void exynos_fb_compose_job(struct exynos_fb_job *job)
 			    y - c->layer[i].dy < c->layer[i].h)
 				exynos_fb_blend_row(line, &c->layer[i], y);
 		/* R,G,B,x composer order -> XRGB8888 scanout */
-		exynos_fb_copy_convert(c->out + dst, line, c->row,
+		exynos_fb_copy_convert(info->screen_buffer + dst, line, c->row,
 				       0, 1, 2);
 	}
 }
 
 /*
  * Compose all buffer windows, bottom to top, one line at a time in a cached
- * buffer, so a scanout page only ever receives finished pixels.
+ * buffer, so the live scanout buffer only ever receives finished pixels.
  */
 static noinline_for_stack int exynos_fb_compose(struct fb_info *info,
-					      const u8 *cfg, void *out)
+					      const u8 *cfg)
 {
 	struct exynos_fb_layer layer[EXYNOS_FB_NR_WIN];
 	size_t row = (size_t)info->var.xres * 4;
 	unsigned int i, nr = 0;
 	unsigned int jobs = exynos_fb_nr_jobs();
 	u8 *line;
-	int ret = 1;	/* nothing drawn */
 
 	line = kmalloc_array(jobs, row, GFP_KERNEL);
 	if (!line)
@@ -588,8 +519,7 @@ static noinline_for_stack int exynos_fb_compose(struct fb_info *info,
 
 	if (nr) {
 		struct exynos_fb_compose_ctx c = {
-			.info = info, .layer = layer, .out = out,
-			.nr = nr, .row = row,
+			.info = info, .layer = layer, .nr = nr, .row = row,
 		};
 		struct exynos_fb_job job[EXYNOS_FB_MAX_JOBS];
 		u32 chunk = DIV_ROUND_UP(info->var.yres, jobs);
@@ -602,7 +532,6 @@ static noinline_for_stack int exynos_fb_compose(struct fb_info *info,
 			job[i].line = line + i * row;
 		}
 		exynos_fb_run_jobs(job, jobs);
-		ret = 0;
 	}
 
 	while (nr--) {
@@ -611,7 +540,7 @@ static noinline_for_stack int exynos_fb_compose(struct fb_info *info,
 		dma_buf_put(layer[nr].buf);
 	}
 	kfree(line);
-	return ret;
+	return 0;
 }
 
 static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
@@ -622,9 +551,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	size_t copy;
 	int fd, in_fence_fd, out_fd, ret = 0;
 	int acq_fd, acq_found = 0;
-	bool overlays, flip;
-	u32 draw_y;
-	void *out;
+	bool overlays;
 	u64 acq_us = 0;
 	struct dma_fence *in_fence, *out_fence;
 	struct sync_file *sync_file;
@@ -684,28 +611,23 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 		}
 	}
 
-	/* draw into the hidden page when we are going to flip to it */
-	flip = exynos_fb_can_flip(info);
-	draw_y = flip ? (info->var.yoffset ? 0 : info->var.yres) :
-			info->var.yoffset;
-	out = info->screen_buffer + (size_t)draw_y * info->fix.line_length;
-
 	t1 = ktime_get_ns();
 	if (overlays) {
 		t2 = t1;
 		t2a = t1;
-		ret = exynos_fb_compose(info, cfg, out);
-		if (ret < 0)
-			return ret;
+		ret = exynos_fb_compose(info, cfg);
 		if (ret)
-			flip = false;	/* that page still holds an old frame */
-		ret = 0;
+			return ret;
 		t2b = ktime_get_ns();
-		exynos_fb_sync_page(info, draw_y);
+		if (fbdev_dma_dev && fbdev_dma_size)
+			dma_sync_single_for_device(fbdev_dma_dev,
+						   fbdev_dma_addr,
+						   fbdev_dma_size,
+						   DMA_TO_DEVICE);
 		t2c = ktime_get_ns();
 		t3 = t2c;
 		t4 = t2c;
-		copy = info->screen_size / fbdev_pages;
+		copy = info->screen_size;
 		exp_name = "compose"; /* TEMP D20 */
 		goto release_fence;
 	}
@@ -760,13 +682,12 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	fmt = 6;
 	exynos_fb_fmt_to_pos(fmt, &rpos, &gpos, &bpos);
 
-	copy = min_t(size_t, (size_t)w * h * 4,
-		     info->screen_size / fbdev_pages);
+	copy = min_t(size_t, (size_t)w * h * 4, info->screen_size);
 	copy = min_t(size_t, copy, dmabuf->size);
 	t2a = ktime_get_ns();
 	{
 		struct exynos_fb_copy_ctx c = {
-			.dst = out, .dmabuf = dmabuf,
+			.dst = info->screen_buffer, .dmabuf = dmabuf,
 			.src = map.vaddr,
 			.rpos = rpos, .gpos = gpos, .bpos = bpos,
 		};
@@ -778,7 +699,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	{
 		static unsigned int d22_n;
 		const u8 *s = map.vaddr;
-		const u8 *d = out;
+		const u8 *d = info->screen_buffer;
 		size_t mid = ((size_t)(info->var.yres / 2) * info->var.xres +
 			      info->var.xres / 2) * 4;
 
@@ -790,7 +711,9 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 				d[mid], d[mid + 1], d[mid + 2], d[mid + 3]);
 	}
 	/* Flush cached fbdev buffer so DECON scanout sees the new frame. */
-	exynos_fb_sync_page(info, draw_y);
+	if (fbdev_dma_dev && fbdev_dma_size)
+		dma_sync_single_for_device(fbdev_dma_dev, fbdev_dma_addr,
+					   fbdev_dma_size, DMA_TO_DEVICE);
 	t2c = ktime_get_ns();
 
 	t3 = ktime_get_ns();
@@ -807,15 +730,8 @@ release_fence:
 	/* Stock decon_set_win_config() returns a display release fence in
 	 * win_data->fence; Samsung's closed hwcomposer waits on it before
 	 * submitting the next frame. Our blit is synchronous into the fbdev
-	 * scanout buffer, so a signaled stub fence is sufficient.
-	 *
-	 * After a flip the frame is already on the panel, so its fence is
-	 * signaled. A pending vsync fence here would cost one more refresh.
-	 */
-	if (flip && exynos_fb_flip(info, draw_y))
-		out_fence = NULL;
-	else
-		out_fence = exynos_decon_get_vsync_fence();
+	 * scanout buffer, so a signaled stub fence is sufficient. */
+	out_fence = exynos_decon_get_vsync_fence();
 	sync_file = sync_file_create(out_fence ? out_fence : dma_fence_get_stub());
 	if (out_fence)
 		dma_fence_put(out_fence);
@@ -940,26 +856,8 @@ int exynos_drm_fbdev_driver_fbdev_probe(struct drm_fb_helper *helper,
 	size = mode_cmd.pitches[0] * mode_cmd.height;
 
 	/* Cached mapping: 9.2MB CPU blits into WC memory ran at ~34MB/s
-	 * (~272ms/frame -> 3.5fps). Cached + explicit DMA sync fixes it.
-	 *
-	 * gtaxl gets a second page to flip to. It stays contiguous, as the
-	 * sync is done by address.
-	 */
-	fbdev_pages = 1;
-	exynos_gem = ERR_PTR(-ENOMEM);
-	if (of_machine_is_compatible("samsung,gtaxllte") ||
-	    of_machine_is_compatible("samsung,gtaxlwifi")) {
-		exynos_gem = exynos_drm_gem_create(dev, EXYNOS_BO_CACHABLE,
-						   size * 2, true);
-		if (!IS_ERR(exynos_gem)) {
-			fbdev_pages = 2;
-			mode_cmd.height *= 2;
-			size *= 2;
-		}
-	}
-	if (IS_ERR(exynos_gem))
-		exynos_gem = exynos_drm_gem_create(dev, EXYNOS_BO_CACHABLE,
-						   size, true);
+	 * (~272ms/frame -> 3.5fps). Cached + explicit DMA sync fixes it. */
+	exynos_gem = exynos_drm_gem_create(dev, EXYNOS_BO_CACHABLE, size, true);
 	if (IS_ERR(exynos_gem))
 		return PTR_ERR(exynos_gem);
 	fbdev_dma_dev = to_dma_dev(dev);

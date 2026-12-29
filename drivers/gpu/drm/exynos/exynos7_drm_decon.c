@@ -617,19 +617,12 @@ static void decon_win_set_pixfmt(struct decon_context *ctx, unsigned int win,
 	}
 
 	writel(val, ctx->regs + WINCON(win));
-	/* TEMP D23: active DECON window pixel format, on change only */
-	if (win == 0) {
-		static u32 d23_fmt, d23_wincon;
-
-		if (d23_fmt != fb->format->format || d23_wincon != val) {
-			d23_fmt = fb->format->format;
-			d23_wincon = val;
-			DRM_INFO("gtaxl-d23: fmt=0x%08x WINCON0=0x%08x BPPMODE=0x%x SHADOWCON=0x%08x\n",
-				 fb->format->format, val,
-				 (val & WINCONx_BPPMODE_MASK) >> WINCONx_BPPMODE_SHIFT,
-				 readl(ctx->regs + SHADOWCON));
-		}
-	}
+	/* TEMP D23: active DECON window pixel format */
+	if (win == 0)
+		DRM_INFO("gtaxl-d23: fmt=0x%08x WINCON0=0x%08x BPPMODE=0x%x SHADOWCON=0x%08x\n",
+			 fb->format->format, val,
+			 (val & WINCONx_BPPMODE_MASK) >> WINCONx_BPPMODE_SHIFT,
+			 readl(ctx->regs + SHADOWCON));
 }
 
 static void decon_win_set_colkey(struct decon_context *ctx, unsigned int win)
