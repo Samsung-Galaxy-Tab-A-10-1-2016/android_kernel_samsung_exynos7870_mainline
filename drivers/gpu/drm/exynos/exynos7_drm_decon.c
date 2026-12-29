@@ -12,6 +12,7 @@
 #include <linux/component.h>
 #include <linux/iopoll.h>
 #include <linux/kernel.h>
+#include <linux/moduleparam.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/platform_device.h>
@@ -1015,6 +1016,11 @@ static const struct exynos_drm_crtc_ops decon_crtc_ops = {
  * commit left them.
  */
 
+/* TEMP D51: why the CRTC was not considered to be scanning out */
+static unsigned int flip_crtc_inactive, flip_crtc_suspended;
+module_param(flip_crtc_inactive, uint, 0444);
+module_param(flip_crtc_suspended, uint, 0444);
+
 /* Lock the DECON CRTC and hold the block powered, if it is scanning out. */
 static struct decon_context *decon_lock_active(struct drm_device *drm)
 {
@@ -1029,8 +1035,11 @@ static struct decon_context *decon_lock_active(struct drm_device *drm)
 		ctx = exynos_crtc->ctx;
 
 		drm_modeset_lock(&crtc->mutex, NULL);
-		if (crtc->state->active &&
-		    pm_runtime_get_if_active(ctx->dev) > 0)
+		if (!crtc->state->active)
+			flip_crtc_inactive++;
+		else if (pm_runtime_get_if_active(ctx->dev) <= 0)
+			flip_crtc_suspended++;
+		else
 			return ctx;
 		drm_modeset_unlock(&crtc->mutex);
 	}

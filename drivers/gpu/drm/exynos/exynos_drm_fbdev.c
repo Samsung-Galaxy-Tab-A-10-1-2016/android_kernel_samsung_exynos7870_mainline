@@ -63,6 +63,14 @@ static struct exynos_drm_gem *fbdev_back_gem;
 static bool blit_flip;
 module_param(blit_flip, bool, 0644);
 
+/* TEMP D51: which way every frame went; counters survive dmesg wrapping */
+static unsigned int flip_done, flip_fail, flip_no_page, flip_nodev, flip_pending;
+module_param(flip_done, uint, 0444);
+module_param(flip_fail, uint, 0444);
+module_param(flip_no_page, uint, 0444);
+module_param(flip_nodev, uint, 0444);
+module_param(flip_pending, uint, 0444);
+
 /*
  * The buffer to draw the next frame into. With flipping it is the one DECON is
  * not reading and *flip is set: show it with exynos_decon_flip() when done.
@@ -78,15 +86,20 @@ exynos_fb_draw_page(struct fb_info *info, bool full_frame, bool *flip)
 	int ret;
 
 	*flip = false;
-	if (!fbdev_page[1].vaddr)
+	if (!fbdev_page[1].vaddr) {
+		flip_no_page++;
 		return &fbdev_page[0];
+	}
 
 	ret = exynos_decon_scanout_addr(helper->dev, &cur);
-	if (ret == -ENODEV)	/* display off: it comes back with [0] */
+	if (ret == -ENODEV) {	/* display off: it comes back with [0] */
+		flip_nodev++;
 		return &fbdev_page[0];
+	}
 
 	front = cur == fbdev_page[1].dma;
 	if (ret) {
+		flip_pending++;
 		pr_warn_ratelimited("gtaxl: DECON update still pending\n");
 		return &fbdev_page[front];
 	}
@@ -796,9 +809,15 @@ release_fence:
 	 * win_data->fence; Samsung's closed hwcomposer waits on it before
 	 * submitting the next frame. Our blit is synchronous into the fbdev
 	 * scanout buffer, so a signaled stub fence is sufficient. */
-	if (flip && exynos_decon_flip(((struct drm_fb_helper *)info->par)->dev,
-				      page->dma))
-		pr_warn_ratelimited("gtaxl: flip skipped, display off\n");
+	if (flip) {
+		if (exynos_decon_flip(((struct drm_fb_helper *)info->par)->dev,
+				      page->dma)) {
+			flip_fail++;
+			pr_warn_ratelimited("gtaxl: flip skipped, display off\n");
+		} else {
+			flip_done++;
+		}
+	}
 	out_fence = exynos_decon_get_vsync_fence();
 	sync_file = sync_file_create(out_fence ? out_fence : dma_fence_get_stub());
 	if (out_fence)
