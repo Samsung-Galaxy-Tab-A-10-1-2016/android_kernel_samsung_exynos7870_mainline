@@ -1009,6 +1009,93 @@ static const struct exynos_drm_crtc_ops decon_crtc_ops = {
 	.atomic_flush = decon_atomic_flush,
 };
 
+/*
+ * fbdev page flip (gtaxl). Only the DMA start address of the primary window
+ * changes: buffer size, offsets and window position stay as the last atomic
+ * commit left them.
+ */
+
+/* Lock the DECON CRTC and hold the block powered, if it is scanning out. */
+static struct decon_context *decon_lock_active(struct drm_device *drm)
+{
+	struct drm_crtc *crtc;
+
+	drm_for_each_crtc(crtc, drm) {
+		struct exynos_drm_crtc *exynos_crtc = to_exynos_crtc(crtc);
+		struct decon_context *ctx;
+
+		if (exynos_crtc->ops != &decon_crtc_ops)
+			continue;
+		ctx = exynos_crtc->ctx;
+
+		drm_modeset_lock(&crtc->mutex, NULL);
+		if (crtc->state->active &&
+		    pm_runtime_get_if_active(ctx->dev) > 0)
+			return ctx;
+		drm_modeset_unlock(&crtc->mutex);
+	}
+
+	return NULL;
+}
+
+static void decon_unlock_active(struct decon_context *ctx)
+{
+	pm_runtime_put(ctx->dev);
+	drm_modeset_unlock(&ctx->crtc->base.mutex);
+}
+
+/*
+ * Return the address programmed into the primary window, after waiting for a
+ * pending update to be taken over by the hardware: from then on no other
+ * buffer is being read. Returns -ENODEV if the display is off and -ETIMEDOUT
+ * if the update is still pending.
+ */
+int exynos_decon_scanout_addr(struct drm_device *drm, dma_addr_t *addr)
+{
+	struct decon_context *ctx = decon_lock_active(drm);
+	u32 val;
+	int ret;
+
+	if (!ctx)
+		return -ENODEV;
+
+	ret = readl_poll_timeout(ctx->regs + DECON_UPDATE, val,
+				 !(val & DECON_UPDATE_STANDALONE_F),
+				 100, 50000);
+	*addr = readl(ctx->regs + VIDW_BUF_START(ctx->data->vidw_buf_start_base,
+						 DEFAULT_WIN));
+	decon_unlock_active(ctx);
+
+	return ret;
+}
+
+/* Show another buffer of the same geometry from the next frame on. */
+int exynos_decon_flip(struct drm_device *drm, dma_addr_t addr)
+{
+	struct decon_context *ctx = decon_lock_active(drm);
+	u32 val;
+
+	if (!ctx)
+		return -ENODEV;
+
+	decon_shadow_protect_win(ctx, DEFAULT_WIN, true);
+	writel(addr, ctx->regs + VIDW_BUF_START(ctx->data->vidw_buf_start_base,
+						DEFAULT_WIN));
+	decon_shadow_protect_win(ctx, DEFAULT_WIN, false);
+
+	val = readl(ctx->regs + DECON_UPDATE);
+	writel(val | DECON_UPDATE_STANDALONE_F, ctx->regs + DECON_UPDATE);
+
+	pr_info_once("gtaxl: first flip: whole %ux%u offset %u,%u\n",
+		     readl(ctx->regs + VIDW_WHOLE_X(DEFAULT_WIN)),
+		     readl(ctx->regs + VIDW_WHOLE_Y(DEFAULT_WIN)),
+		     readl(ctx->regs + VIDW_OFFSET_X(DEFAULT_WIN)),
+		     readl(ctx->regs + VIDW_OFFSET_Y(DEFAULT_WIN)));
+	decon_unlock_active(ctx);
+
+	return 0;
+}
+
 
 static irqreturn_t decon_irq_handler(int irq, void *dev_id)
 {

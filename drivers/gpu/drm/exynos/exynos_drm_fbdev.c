@@ -45,8 +45,63 @@
 
 /* Cached fbdev scanout buffer: DECON must see the flushed CPU writes. */
 static struct device *fbdev_dma_dev;
-static dma_addr_t fbdev_dma_addr;
 static size_t fbdev_dma_size;
+
+/*
+ * gtaxl: a second screen sized buffer, outside the DRM framebuffer, so that a
+ * frame can be drawn while DECON reads the other one. [0] is the framebuffer
+ * itself; [1] stays empty if it could not be allocated.
+ */
+struct exynos_fb_page {
+	void *vaddr;
+	dma_addr_t dma;
+};
+
+static struct exynos_fb_page fbdev_page[2];
+static struct exynos_drm_gem *fbdev_back_gem;
+
+static bool blit_flip;
+module_param(blit_flip, bool, 0644);
+
+/*
+ * The buffer to draw the next frame into. With flipping it is the one DECON is
+ * not reading and *flip is set: show it with exynos_decon_flip() when done.
+ * Otherwise it is the one on screen. A frame that does not cover the whole
+ * screen must go there, as the other buffer holds older content.
+ */
+static const struct exynos_fb_page *
+exynos_fb_draw_page(struct fb_info *info, bool full_frame, bool *flip)
+{
+	struct drm_fb_helper *helper = info->par;
+	unsigned int front;
+	dma_addr_t cur;
+	int ret;
+
+	*flip = false;
+	if (!fbdev_page[1].vaddr)
+		return &fbdev_page[0];
+
+	ret = exynos_decon_scanout_addr(helper->dev, &cur);
+	if (ret == -ENODEV)	/* display off: it comes back with [0] */
+		return &fbdev_page[0];
+
+	front = cur == fbdev_page[1].dma;
+	if (ret) {
+		pr_warn_ratelimited("gtaxl: DECON update still pending\n");
+		return &fbdev_page[front];
+	}
+
+	*flip = full_frame && READ_ONCE(blit_flip);
+	return &fbdev_page[*flip ? !front : front];
+}
+
+/* Make the CPU writes to a buffer visible to DECON. */
+static void exynos_fb_sync_page(const struct exynos_fb_page *page)
+{
+	if (fbdev_dma_dev && fbdev_dma_size)
+		dma_sync_single_for_device(fbdev_dma_dev, page->dma,
+					   fbdev_dma_size, DMA_TO_DEVICE);
+}
 
 static int exynos_drm_fb_mmap(struct fb_info *info, struct vm_area_struct *vma)
 {
@@ -66,6 +121,11 @@ static void exynos_drm_fb_destroy(struct fb_info *info)
 	drm_framebuffer_remove(fb);
 
 	drm_client_release(&fb_helper->client);
+	if (fbdev_back_gem) {
+		exynos_drm_gem_destroy(fbdev_back_gem);
+		fbdev_back_gem = NULL;
+		memset(&fbdev_page[1], 0, sizeof(fbdev_page[1]));
+	}
 	drm_fb_helper_unprepare(fb_helper);
 	kfree(fb_helper);
 }
@@ -463,6 +523,7 @@ static void exynos_fb_blend_row(u8 *dst, const struct exynos_fb_layer *l, u32 y)
 struct exynos_fb_compose_ctx {
 	struct fb_info *info;
 	const struct exynos_fb_layer *layer;
+	void *out;		/* screen buffer being drawn */
 	unsigned int nr;
 	size_t row;
 };
@@ -486,23 +547,25 @@ static void exynos_fb_compose_job(struct exynos_fb_job *job)
 			    y - c->layer[i].dy < c->layer[i].h)
 				exynos_fb_blend_row(line, &c->layer[i], y);
 		/* R,G,B,x composer order -> XRGB8888 scanout */
-		exynos_fb_copy_convert(info->screen_buffer + dst, line, c->row,
+		exynos_fb_copy_convert(c->out + dst, line, c->row,
 				       0, 1, 2);
 	}
 }
 
 /*
  * Compose all buffer windows, bottom to top, one line at a time in a cached
- * buffer, so the live scanout buffer only ever receives finished pixels.
+ * buffer, so a scanout buffer only ever receives finished pixels. Returns 1
+ * if there was nothing to draw.
  */
 static noinline_for_stack int exynos_fb_compose(struct fb_info *info,
-					      const u8 *cfg)
+					      const u8 *cfg, void *out)
 {
 	struct exynos_fb_layer layer[EXYNOS_FB_NR_WIN];
 	size_t row = (size_t)info->var.xres * 4;
 	unsigned int i, nr = 0;
 	unsigned int jobs = exynos_fb_nr_jobs();
 	u8 *line;
+	int ret = 1;
 
 	line = kmalloc_array(jobs, row, GFP_KERNEL);
 	if (!line)
@@ -519,7 +582,8 @@ static noinline_for_stack int exynos_fb_compose(struct fb_info *info,
 
 	if (nr) {
 		struct exynos_fb_compose_ctx c = {
-			.info = info, .layer = layer, .nr = nr, .row = row,
+			.info = info, .layer = layer, .out = out,
+			.nr = nr, .row = row,
 		};
 		struct exynos_fb_job job[EXYNOS_FB_MAX_JOBS];
 		u32 chunk = DIV_ROUND_UP(info->var.yres, jobs);
@@ -532,6 +596,7 @@ static noinline_for_stack int exynos_fb_compose(struct fb_info *info,
 			job[i].line = line + i * row;
 		}
 		exynos_fb_run_jobs(job, jobs);
+		ret = 0;
 	}
 
 	while (nr--) {
@@ -540,7 +605,7 @@ static noinline_for_stack int exynos_fb_compose(struct fb_info *info,
 		dma_buf_put(layer[nr].buf);
 	}
 	kfree(line);
-	return 0;
+	return ret;
 }
 
 static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
@@ -551,7 +616,8 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	size_t copy;
 	int fd, in_fence_fd, out_fd, ret = 0;
 	int acq_fd, acq_found = 0;
-	bool overlays;
+	bool overlays, flip = false;
+	const struct exynos_fb_page *page = &fbdev_page[0];
 	u64 acq_us = 0;
 	struct dma_fence *in_fence, *out_fence;
 	struct sync_file *sync_file;
@@ -615,15 +681,15 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	if (overlays) {
 		t2 = t1;
 		t2a = t1;
-		ret = exynos_fb_compose(info, cfg);
-		if (ret)
+		page = exynos_fb_draw_page(info, true, &flip);
+		ret = exynos_fb_compose(info, cfg, page->vaddr);
+		if (ret < 0)
 			return ret;
+		if (ret)
+			flip = false;	/* that buffer holds an old frame */
+		ret = 0;
 		t2b = ktime_get_ns();
-		if (fbdev_dma_dev && fbdev_dma_size)
-			dma_sync_single_for_device(fbdev_dma_dev,
-						   fbdev_dma_addr,
-						   fbdev_dma_size,
-						   DMA_TO_DEVICE);
+		exynos_fb_sync_page(page);
 		t2c = ktime_get_ns();
 		t3 = t2c;
 		t4 = t2c;
@@ -684,10 +750,11 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 
 	copy = min_t(size_t, (size_t)w * h * 4, info->screen_size);
 	copy = min_t(size_t, copy, dmabuf->size);
+	page = exynos_fb_draw_page(info, copy == info->screen_size, &flip);
 	t2a = ktime_get_ns();
 	{
 		struct exynos_fb_copy_ctx c = {
-			.dst = info->screen_buffer, .dmabuf = dmabuf,
+			.dst = page->vaddr, .dmabuf = dmabuf,
 			.src = map.vaddr,
 			.rpos = rpos, .gpos = gpos, .bpos = bpos,
 		};
@@ -699,7 +766,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 	{
 		static unsigned int d22_n;
 		const u8 *s = map.vaddr;
-		const u8 *d = info->screen_buffer;
+		const u8 *d = page->vaddr;
 		size_t mid = ((size_t)(info->var.yres / 2) * info->var.xres +
 			      info->var.xres / 2) * 4;
 
@@ -711,9 +778,7 @@ static int exynos_fb_win_config(struct fb_info *info, void __user *arg)
 				d[mid], d[mid + 1], d[mid + 2], d[mid + 3]);
 	}
 	/* Flush cached fbdev buffer so DECON scanout sees the new frame. */
-	if (fbdev_dma_dev && fbdev_dma_size)
-		dma_sync_single_for_device(fbdev_dma_dev, fbdev_dma_addr,
-					   fbdev_dma_size, DMA_TO_DEVICE);
+	exynos_fb_sync_page(page);
 	t2c = ktime_get_ns();
 
 	t3 = ktime_get_ns();
@@ -731,6 +796,9 @@ release_fence:
 	 * win_data->fence; Samsung's closed hwcomposer waits on it before
 	 * submitting the next frame. Our blit is synchronous into the fbdev
 	 * scanout buffer, so a signaled stub fence is sufficient. */
+	if (flip && exynos_decon_flip(((struct drm_fb_helper *)info->par)->dev,
+				      page->dma))
+		pr_warn_ratelimited("gtaxl: flip skipped, display off\n");
 	out_fence = exynos_decon_get_vsync_fence();
 	sync_file = sync_file_create(out_fence ? out_fence : dma_fence_get_stub());
 	if (out_fence)
@@ -861,7 +929,6 @@ int exynos_drm_fbdev_driver_fbdev_probe(struct drm_fb_helper *helper,
 	if (IS_ERR(exynos_gem))
 		return PTR_ERR(exynos_gem);
 	fbdev_dma_dev = to_dma_dev(dev);
-	fbdev_dma_addr = exynos_gem->dma_addr;
 	fbdev_dma_size = size;
 
 	/* without it the blit just stays single-threaded */
@@ -886,6 +953,23 @@ int exynos_drm_fbdev_driver_fbdev_probe(struct drm_fb_helper *helper,
 	ret = exynos_drm_fbdev_update(helper, sizes, exynos_gem);
 	if (ret < 0)
 		goto err_destroy_framebuffer;
+
+	fbdev_page[0].vaddr = helper->info->screen_buffer;
+	fbdev_page[0].dma = exynos_gem->dma_addr;
+
+	/* contiguous like the framebuffer, as the sync is done by address */
+	if (of_machine_is_compatible("samsung,gtaxllte") ||
+	    of_machine_is_compatible("samsung,gtaxlwifi")) {
+		struct exynos_drm_gem *back;
+
+		back = exynos_drm_gem_create(dev, EXYNOS_BO_CACHABLE, size,
+					     true);
+		if (!IS_ERR(back)) {
+			fbdev_back_gem = back;
+			fbdev_page[1].vaddr = back->kvaddr;
+			fbdev_page[1].dma = back->dma_addr;
+		}
+	}
 
 	return 0;
 
