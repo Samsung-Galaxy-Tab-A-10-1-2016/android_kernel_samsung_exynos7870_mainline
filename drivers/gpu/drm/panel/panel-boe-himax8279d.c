@@ -8,6 +8,7 @@
 
 #include <linux/backlight.h>
 #include <linux/delay.h>
+#include <linux/jiffies.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
@@ -195,6 +196,105 @@ static int send_mipi_cmds(struct drm_panel *panel, const struct panel_cmd *cmds)
 	}
 
 	return 0;
+}
+
+/*
+ * TEMP D55: read the display driver IC's registers back after the init
+ * sequence, to see whether a screen on with dull colours differs from a good
+ * one. Off unless regdump=1. The first dump is the reference.
+ */
+static bool regdump;
+module_param(regdump, bool, 0644);
+
+#define GTAXL_REGDUMP_BUDGET_MS	5000
+#define GTAXL_REGDUMP_MAX_LINES	40
+
+static void gtaxl_panel_regdump(struct panel_info *pinfo)
+{
+	static u8 base[ARRAY_SIZE(gtaxl_boe_on_cmds)];
+	static unsigned int dumps, base_read;
+	unsigned int i, j, read = 0, vs_table = 0, vs_base = 0, lines = 0;
+	unsigned long end = jiffies + msecs_to_jiffies(GTAXL_REGDUMP_BUDGET_MS);
+	u8 page = 0, sel = 0xff, cmd[2] = { 0xB0, 0x00 };
+	struct device *dev = pinfo->base.dev;
+	ssize_t ret;
+
+	ret = mipi_dsi_set_maximum_return_packet_size(pinfo->link, 1);
+	if (ret < 0) {
+		dev_info(dev, "gtaxl-d55: set return size failed: %zd\n", ret);
+		return;
+	}
+	dumps++;
+
+	for (i = 0; i < ARRAY_SIZE(gtaxl_boe_on_cmds); i++) {
+		u8 reg = gtaxl_boe_on_cmds[i].cmd;
+		u8 want = gtaxl_boe_on_cmds[i].data;
+		u8 later_page, got;
+
+		if (reg == 0xB0) {
+			page = want;
+			continue;
+		}
+
+		/* only the last write to a register can be read back */
+		later_page = page;
+		for (j = i + 1; j < ARRAY_SIZE(gtaxl_boe_on_cmds); j++) {
+			if ((u8)gtaxl_boe_on_cmds[j].cmd == 0xB0)
+				later_page = gtaxl_boe_on_cmds[j].data;
+			else if (later_page == page &&
+				 (u8)gtaxl_boe_on_cmds[j].cmd == reg)
+				break;
+		}
+		if (j < ARRAY_SIZE(gtaxl_boe_on_cmds))
+			continue;
+
+		if (time_after(jiffies, end))
+			break;
+
+		if (page != sel) {
+			cmd[1] = page;
+			ret = mipi_dsi_dcs_write_buffer(pinfo->link, cmd,
+							sizeof(cmd));
+			if (ret < 0)
+				break;
+			sel = page;
+		}
+
+		got = 0;
+		ret = mipi_dsi_dcs_read(pinfo->link, reg, &got, 1);
+		if (ret != 1) {
+			dev_info(dev, "gtaxl-d55: read p%02x r%02x failed: %zd\n",
+				 page, reg, ret);
+			break;
+		}
+
+		if (got != want)
+			vs_table++;
+		if (dumps == 1) {
+			base[i] = got;
+			if (got != want && lines++ < GTAXL_REGDUMP_MAX_LINES)
+				dev_info(dev, "gtaxl-d55: p%02x r%02x table %02x read %02x\n",
+					 page, reg, want, got);
+		} else if (read < base_read && got != base[i]) {
+			vs_base++;
+			if (lines++ < GTAXL_REGDUMP_MAX_LINES)
+				dev_info(dev, "gtaxl-d55: p%02x r%02x first %02x now %02x\n",
+					 page, reg, base[i], got);
+		}
+		read++;
+	}
+
+	if (dumps == 1)
+		base_read = read;
+
+	dev_info(dev, "gtaxl-d55: dump %u read %u differ_from_table %u differ_from_first %u\n",
+		 dumps, read, vs_table, vs_base);
+
+	/* leave page 0 selected, as the init sequence does */
+	cmd[1] = 0x00;
+	ret = mipi_dsi_dcs_write_buffer(pinfo->link, cmd, sizeof(cmd));
+	if (ret < 0)
+		dev_err(dev, "gtaxl-d55: failed to restore page 0: %zd\n", ret);
 }
 
 static int gtaxl_panel_set_brightness(struct panel_info *pinfo, int level)
@@ -395,6 +495,8 @@ send_init:
 	 * there is no generic DCS 0x11 (sleep out) in the vendor sequence. */
 	if (pinfo->gtaxl_boe) {
 		msleep(110);
+		if (READ_ONCE(regdump))
+			gtaxl_panel_regdump(pinfo);
 		return 0;
 	}
 

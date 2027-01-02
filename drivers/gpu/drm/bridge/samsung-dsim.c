@@ -1817,6 +1817,21 @@ static int samsung_dsim_transfer(struct samsung_dsim *dsi,
 	return xfer->result;
 }
 
+static bool samsung_dsim_read_pending(struct samsung_dsim *dsi)
+{
+	struct samsung_dsim_transfer *xfer;
+	unsigned long flags;
+	bool pending;
+
+	spin_lock_irqsave(&dsi->transfer_lock, flags);
+	xfer = list_first_entry_or_null(&dsi->transfer_list,
+					struct samsung_dsim_transfer, list);
+	pending = xfer && xfer->rx_len;
+	spin_unlock_irqrestore(&dsi->transfer_lock, flags);
+
+	return pending;
+}
+
 static irqreturn_t samsung_dsim_irq(int irq, void *dev_id)
 {
 	struct samsung_dsim *dsi = dev_id;
@@ -1847,6 +1862,14 @@ static irqreturn_t samsung_dsim_irq(int irq, void *dev_id)
 			DSIM_INT_PLL_STABLE |
 			(dsi->driver_data->fifoctrl_exynos7870 ?
 			 DSIM_INT_SFR_HDR_FIFO_EMPTY : 0))))
+		return IRQ_HANDLED;
+
+	/*
+	 * Exynos7870 also wakes on "header FIFO empty", which only means that
+	 * a read request has left: its answer comes with RX_DONE.
+	 */
+	if (dsi->driver_data->fifoctrl_exynos7870 &&
+	    !(status & DSIM_INT_RX_DONE) && samsung_dsim_read_pending(dsi))
 		return IRQ_HANDLED;
 
 	if (samsung_dsim_transfer_finish(dsi))
