@@ -410,9 +410,19 @@ static int boe_panel_unprepare(struct drm_panel *panel)
 	return 0;
 }
 
+/*
+ * TEMP D57: ROM 3.18 sends this DDI's init table in high speed mode, this
+ * driver in low power mode. init_hs=1 sends it in high speed mode from the
+ * next screen on. Off by default.
+ */
+static bool init_hs;
+module_param(init_hs, bool, 0644);
+
 static int boe_panel_prepare(struct drm_panel *panel)
 {
 	struct panel_info *pinfo = to_panel_info(panel);
+	unsigned long lpm;
+	bool hs;
 	int err;
 
 	if (pinfo->reset_gpio) {
@@ -485,7 +495,16 @@ send_init:
 	 * from enable() put the DCS burst on the link while the host was
 	 * already streaming video and ended in an SError panic.
 	 */
+	hs = pinfo->gtaxl_boe && READ_ONCE(init_hs);
+	lpm = pinfo->link->mode_flags & MIPI_DSI_MODE_LPM;
+	if (hs)
+		pinfo->link->mode_flags &= ~MIPI_DSI_MODE_LPM;
+
 	err = send_mipi_cmds(panel, pinfo->desc->on_cmds);
+	pinfo->link->mode_flags |= lpm;
+	if (hs)
+		dev_info(panel->dev, "gtaxl-d57: init sent in HS mode: %d\n",
+			 err < 0 ? err : 0);
 	if (err < 0) {
 		dev_err(panel->dev, "failed to send DCS Init Code: %d\n", err);
 		goto poweroff;

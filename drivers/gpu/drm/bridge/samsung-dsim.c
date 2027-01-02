@@ -2437,6 +2437,15 @@ static ssize_t samsung_dsim_host_transfer(struct mipi_dsi_host *host,
 	if (samsung_dsim_late_hs_clock(dsi))
 		samsung_dsim_request_hs_clock(dsi);
 
+	/*
+	 * Exynos7870: as in the stock dsim_reg_start(), a command sent in HS
+	 * mode before video starts needs standby on, besides the HS clock.
+	 */
+	if (dsi->driver_data->fifoctrl_exynos7870 &&
+	    !(msg->flags & MIPI_DSI_MSG_USE_LPM) &&
+	    !(dsi->state & DSIM_STATE_VIDOUT_AVAILABLE))
+		samsung_dsim_set_display_enable(dsi, true);
+
 	ret = mipi_dsi_create_packet(&xfer.packet, msg);
 	if (ret < 0)
 		return ret;
