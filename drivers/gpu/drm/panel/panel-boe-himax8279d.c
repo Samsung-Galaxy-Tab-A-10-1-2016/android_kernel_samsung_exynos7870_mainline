@@ -415,7 +415,7 @@ static int boe_panel_unprepare(struct drm_panel *panel)
  * driver in low power mode. init_hs=1 sends it in high speed mode from the
  * next screen on. Off by default.
  */
-static bool init_hs;
+static bool init_hs = true;
 module_param(init_hs, bool, 0644);
 
 static int boe_panel_prepare(struct drm_panel *panel)
