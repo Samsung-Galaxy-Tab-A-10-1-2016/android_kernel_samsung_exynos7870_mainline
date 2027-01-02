@@ -5101,9 +5101,13 @@ skip:
 			if (proc->oneway_spam_detection_enabled &&
 				   w->type == BINDER_WORK_TRANSACTION_ONEWAY_SPAM_SUSPECT)
 				cmd = BR_ONEWAY_SPAM_SUSPECT;
-			else if (w->type == BINDER_WORK_TRANSACTION_PENDING)
-				cmd = BR_TRANSACTION_PENDING_FROZEN;
 			else
+				/*
+				 * Android 13 libbinder does not know
+				 * BR_TRANSACTION_PENDING_FROZEN and fails the
+				 * oneway call on it. The transaction is queued,
+				 * so report it as complete.
+				 */
 				cmd = BR_TRANSACTION_COMPLETE;
 			binder_inner_proc_unlock(proc);
 			kfree(w);
