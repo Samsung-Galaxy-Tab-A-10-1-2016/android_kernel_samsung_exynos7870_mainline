@@ -60,7 +60,7 @@ struct exynos_fb_page {
 static struct exynos_fb_page fbdev_page[2];
 static struct exynos_drm_gem *fbdev_back_gem;
 
-static bool blit_flip;
+static bool blit_flip = true;
 module_param(blit_flip, bool, 0644);
 
 /* TEMP D51: which way every frame went; counters survive dmesg wrapping */
